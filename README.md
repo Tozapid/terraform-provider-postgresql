@@ -1,6 +1,9 @@
 Terraform Provider for PostgreSQL
 =================================
 
+> **This is a fork** of [cyrilgdn/terraform-provider-postgresql](https://github.com/cyrilgdn/terraform-provider-postgresql)
+> The original repository is updated quite rarely, so I’m taking on the task of updating the provider to the best of my ability.
+
 This provider allows to manage with Terraform [Postgresql](https://www.postgresql.org/) objects like databases, extensions, roles, etc.
 
 It's published on the [Terraform registry](https://registry.terraform.io/providers/cyrilgdn/postgresql/latest/docs).

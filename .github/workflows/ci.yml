@@ -146,12 +146,15 @@ jobs:
       - name: Create tag
         if: steps.version.outputs.version != ''
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+        # Through the API, not `git push`: GitHub refuses a pushed ref from
+        # GITHUB_TOKEN when the commit changes .github/workflows ("without
+        # `workflows` permission"), and that permission cannot be granted to it.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$VERSION" -m "Release $VERSION"
-          git push origin "$VERSION"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${VERSION}" -f sha="${GITHUB_SHA}"
+          git tag "$VERSION" "$GITHUB_SHA"
 
       - name: Set up Go
         if: steps.version.outputs.version != ''
