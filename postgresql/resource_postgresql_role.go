@@ -399,6 +399,22 @@ func resourcePostgreSQLRoleCreate(db *DBConnection, d *schema.ResourceData) erro
 func resourcePostgreSQLRoleDelete(db *DBConnection, d *schema.ResourceData) error {
 	roleName := d.Get(roleNameAttr).(string)
 
+	// The objects and privileges of the role in the other databases first,
+	// each in its own transaction: the role granted to the current user by
+	// withRolesGranted in the main transaction below would otherwise make the
+	// other connections wait for it.
+	if !d.Get(roleSkipReassignOwnedAttr).(bool) {
+		databases, err := roleDependentDatabases(db, roleName)
+		if err != nil {
+			return err
+		}
+		for _, database := range databases {
+			if err := reassignAndDropOwned(db, roleName, database); err != nil {
+				return err
+			}
+		}
+	}
+
 	txn, err := startTransaction(db.client, "")
 	if err != nil {
 		return err
@@ -1213,4 +1229,77 @@ func customizeDiffRoleRoles(_ context.Context, d *schema.ResourceDiff, _ any) er
 		return nil
 	}
 	return d.SetNew(roleRolesAttr, []any{})
+}
+
+// roleDependentDatabases lists the databases, besides the one of the provider,
+// where role owns objects or has privileges (pg_shdepend): REASSIGN OWNED and
+// DROP OWNED only act on the current database
+// (cyrilgdn/terraform-provider-postgresql#435).
+func roleDependentDatabases(db *DBConnection, role string) ([]string, error) {
+	rows, err := db.Query(
+		`SELECT DISTINCT d.datname
+		 FROM pg_catalog.pg_shdepend s
+		 JOIN pg_catalog.pg_database d ON d.oid = s.dbid
+		 JOIN pg_catalog.pg_roles r ON r.oid = s.refobjid
+		 WHERE s.refclassid = 'pg_catalog.pg_authid'::regclass
+		   AND r.rolname = $1
+		   AND d.datname <> current_database()
+		   AND d.datallowconn
+		 ORDER BY d.datname`,
+		role,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not list the databases depending on role %s: %w", role, err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			log.Printf("error closing rows: %v", err)
+		}
+	}()
+
+	var databases []string
+	for rows.Next() {
+		var database string
+		if err := rows.Scan(&database); err != nil {
+			return nil, fmt.Errorf("could not scan database name: %w", err)
+		}
+		databases = append(databases, database)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("could not list the databases depending on role %s: %w", role, err)
+	}
+	return databases, nil
+}
+
+// reassignAndDropOwned gives the objects of role in database to the current
+// user and drops its privileges there, as the deletion does in the database of
+// the provider.
+func reassignAndDropOwned(db *DBConnection, role, database string) error {
+	txn, err := startTransaction(db.client, database)
+	if err != nil {
+		return err
+	}
+	defer deferredRollback(txn)
+
+	if err := pgLockRole(txn, role); err != nil {
+		return err
+	}
+
+	currentUser := db.client.config.getDatabaseUsername()
+	if err := withRolesGranted(txn, []string{role}, func() error {
+		if _, err := txn.Exec(fmt.Sprintf("REASSIGN OWNED BY %s TO %s", pq.QuoteIdentifier(role), pq.QuoteIdentifier(currentUser))); err != nil {
+			return fmt.Errorf("could not reassign owned by role %s to %s in database %s: %w", role, currentUser, database, err)
+		}
+		if _, err := txn.Exec(fmt.Sprintf("DROP OWNED BY %s", pq.QuoteIdentifier(role))); err != nil {
+			return fmt.Errorf("could not drop owned by role %s in database %s: %w", role, database, err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(); err != nil {
+		return fmt.Errorf("could not commit the cleanup of role %s in database %s: %w", role, database, err)
+	}
+	return nil
 }
