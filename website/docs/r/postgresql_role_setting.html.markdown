@@ -60,7 +60,7 @@ parameter.
 
 `<role>|<database>|<name>`, the database empty for every database:
 
-```
+```shell
 $ terraform import postgresql_role_setting.app_work_mem 'app||work_mem'
 $ terraform import postgresql_role_setting.app_search_path 'app|reporting|search_path'
 ```

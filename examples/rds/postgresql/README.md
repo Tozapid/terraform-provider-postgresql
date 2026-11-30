@@ -1,4 +1,4 @@
-#RDS instance
+# RDS instance
 
 This module creates an RDS Postgresql database instance to test the Terraform provider.
 

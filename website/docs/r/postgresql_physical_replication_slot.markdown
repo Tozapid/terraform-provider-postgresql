@@ -12,7 +12,6 @@ The ``postgresql_physical_replication_slot`` resource creates and manages a phys
 server. This is useful to setup a cross datacenter replication, with Patroni for example, or permit
 any stand-by cluster to replicate physically data.
 
-
 ## Usage
 
 ```hcl

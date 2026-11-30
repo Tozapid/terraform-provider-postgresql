@@ -10,7 +10,6 @@ description: |-
 
 The ``postgresql_sequences`` data source retrieves a list of sequence names from a specified PostgreSQL database.
 
-
 ## Usage
 
 ```hcl
@@ -24,9 +23,9 @@ data "postgresql_sequences" "my_sequences" {
 
 * `database` - (Required) The PostgreSQL database which will be queried for sequence names.
 * `schemas` - (Optional) List of PostgreSQL schema(s) which will be queried for sequence names. Queries all schemas in the database by default.
-* `like_any_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``LIKE ANY`` operators. 
-* `like_all_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``LIKE ALL`` operators. 
-* `not_like_all_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``NOT LIKE ALL`` operators. 
+* `like_any_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``LIKE ANY`` operators.
+* `like_all_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``LIKE ALL`` operators.
+* `not_like_all_patterns` - (Optional) List of expressions which will be pattern matched against sequence names in the query using the PostgreSQL ``NOT LIKE ALL`` operators.
 * `regex_pattern` - (Optional) Expression which will be pattern matched against sequence names in the query using the PostgreSQL ``~`` (regular expression match) operator.
 
 Note that all optional arguments can be used in conjunction.
@@ -34,9 +33,10 @@ Note that all optional arguments can be used in conjunction.
 ## Attributes Reference
 
 * `sequences` - A list of PostgreSQL sequences retrieved by this data source. Each sequence consists of the fields documented below.
+
 ___
 
-The `sequence` block consists of: 
+The `sequence` block consists of:
 
 * `object_name` - The sequence name.
 

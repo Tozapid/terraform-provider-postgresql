@@ -33,4 +33,5 @@ resource "postgresql_subscription" "subscription" {
   as it is, including one set outside of Terraform; an empty string removes it.
 
 ## Postgres documentation
-- https://www.postgresql.org/docs/current/sql-createsubscription.html
+
+- <https://www.postgresql.org/docs/current/sql-createsubscription.html>

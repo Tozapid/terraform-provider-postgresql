@@ -10,7 +10,6 @@ description: |-
 
 The ``postgresql_user_mapping`` resource creates and manages a user mapping on a PostgreSQL server.
 
-
 ## Usage
 
 ```hcl

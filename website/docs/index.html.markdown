@@ -15,6 +15,15 @@ Use the navigation to the left to read about the available resources.
 ## Usage
 
 ```hcl
+terraform {
+  required_providers {
+    postgresql = {
+      source  = "tozapid/postgresql"
+      version = "~> 1.28"
+    }
+  }
+}
+
 provider "postgresql" {
   host            = "postgres_server_ip"
   port            = 5432
@@ -72,9 +81,11 @@ resource "postgresql_database" "my_db2" {
 ```
 
 ## Injecting Credentials
+
 There are several methods of providing credentials to the provider without hardcoding them.
 
 ### Environment Variables
+
 Provider settings can be specified via environment variables as follows:
 
 ```shell
@@ -85,9 +96,11 @@ export PGPASSWORD=postgres
 ```
 
 ### Terraform Variables
+
 Input variables can be used in provider configuration. These variables can be initialised in your Terraform code, via a [variable file](https://developer.hashicorp.com/terraform/language/values/variables#variable-definitions-tfvars-files), via [`TF_VAR_` environment variables](https://developer.hashicorp.com/terraform/language/values/variables#environment-variables) or any other method that Terraform allows.
 
 For example:
+
 ```hcl
 variable "host" {
   default = "localhost"
@@ -116,6 +129,7 @@ resource postgresql_database "test" {
 You could set the `host` variable by setting the environment variable `TF_VAR_host`.
 
 ### Data Sources and Resources
+
 Credentials can be referenced via Terraform data sources, or resource attributes. This is useful for getting values from a secrets store such as AWS Secrets Manager.
 
 Resource attributes may only be referenced in provider config where the value is available in the resource definition; per [Terraform docs](https://developer.hashicorp.com/terraform/language/providers/configuration#provider-configuration-1):
@@ -161,10 +175,10 @@ The following arguments are supported:
 * `sslmode` - (Optional) Set the priority for an SSL connection to the server.
   Valid values for `sslmode` are (note: `prefer` is not supported by Go's
   [`lib/pq`][libpq]):
-    * disable - No SSL
-    * require - Always SSL (the default, also skip verification)
-    * verify-ca - Always SSL (verify that the certificate presented by the server was signed by a trusted CA)
-    * verify-full - Always SSL (verify that the certification presented by the server was signed by a trusted CA and the server host name matches the one in the certificate)
+  * disable - No SSL
+  * require - Always SSL (the default, also skip verification)
+  * verify-ca - Always SSL (verify that the certificate presented by the server was signed by a trusted CA)
+  * verify-full - Always SSL (verify that the certification presented by the server was signed by a trusted CA and the server host name matches the one in the certificate)
   Additional information on the options and their implications can be seen
   [in the `libpq(3)` SSL guide](http://www.postgresql.org/docs/current/static/libpq-ssl.html#LIBPQ-SSL-PROTECTION).
 * `clientcert` - (Optional) - Configure the SSL client certificate.
@@ -223,12 +237,12 @@ provider "postgresql" {
 To enable GoCloud for GCP SQL, set `scheme` to `gcppostgres` and `host` to the connection name of the instance in following format: `project/region/instance` (or `project:region:instance`).
 
 For GCP, GoCloud also requires the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to be set to the service account credentials file.
-These credentials can be created here: https://console.cloud.google.com/iam-admin/serviceaccounts
+These credentials can be created here: <https://console.cloud.google.com/iam-admin/serviceaccounts>
 
 In addition, the provider supports service account impersonation with the `gcp_iam_impersonate_service_account` option. You must ensure:
 
-- The IAM database user has sufficient permissions to connect to the database, e.g., `roles/cloudsql.instanceUser`
-- The principal (IAM user or IAM service account) behind the `GOOGLE_APPLICATION_CREDENTIALS` has sufficient permissions to impersonate the provided service account. Learn more from [roles for service account authentication](https://cloud.google.com/iam/docs/service-account-permissions).
+* The IAM database user has sufficient permissions to connect to the database, e.g., `roles/cloudsql.instanceUser`
+* The principal (IAM user or IAM service account) behind the `GOOGLE_APPLICATION_CREDENTIALS` has sufficient permissions to impersonate the provided service account. Learn more from [roles for service account authentication](https://cloud.google.com/iam/docs/service-account-permissions).
 
 ```hcl
 provider "postgresql" {
@@ -243,17 +257,12 @@ provider "postgresql" {
 }
 ```
 
-See also: 
+See also:
 
-- https://cloud.google.com/docs/authentication/production
-- https://cloud.google.com/sql/docs/postgres/iam-logins
+* <https://cloud.google.com/docs/authentication/production>
+* <https://cloud.google.com/sql/docs/postgres/iam-logins>
 
----
-**Note**
-
-[Cloud SQL API](https://console.developers.google.com/apis/api/sqladmin.googleapis.com/overview) needs to be enabled for GoCloud to connect to your instance.
-
----
+~> **Note:** [Cloud SQL API](https://console.developers.google.com/apis/api/sqladmin.googleapis.com/overview) needs to be enabled for GoCloud to connect to your instance.
 
 ```hcl
 provider "postgresql" {

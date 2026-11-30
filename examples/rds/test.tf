@@ -4,8 +4,8 @@ terraform {
       source = "hashicorp/aws"
     }
     postgresql = {
-      source  = "cyrilgdn/postgresql"
-      version = "1.12.0"
+      source  = "tozapid/postgresql"
+      version = ">= 1.27"
     }
   }
   required_version = ">= 0.14.0"

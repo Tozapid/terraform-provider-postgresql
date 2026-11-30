@@ -34,5 +34,13 @@ fmt:
 fmtcheck:
 	@sh -c "'$(CURDIR)/scripts/gofmtcheck.sh'"
 
-.PHONY: build test testacc vet fmt fmtcheck
+MARKDOWNLINT_IMAGE=davidanson/markdownlint-cli2:v0.18.1
+
+mdlint:
+	docker run --rm -v "$(CURDIR):/workdir" $(MARKDOWNLINT_IMAGE)
+
+mdlint-fix:
+	docker run --rm -v "$(CURDIR):/workdir" --entrypoint markdownlint-cli2 $(MARKDOWNLINT_IMAGE) --fix
+
+.PHONY: build test testacc vet fmt fmtcheck mdlint mdlint-fix
 
