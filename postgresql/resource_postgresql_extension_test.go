@@ -36,6 +36,11 @@ func TestAccPostgresqlExtension_Basic(t *testing.T) {
 						"postgresql_extension.myextension", "version"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_extension.myextension",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

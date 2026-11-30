@@ -61,6 +61,26 @@ func TestAccPostgresqlRole_Basic(t *testing.T) {
 					testAccCheckPostgresqlRoleExists("role_with_search_path", nil, []string{"bar", "foo-with-hyphen"}),
 				),
 			},
+			{
+				ResourceName:      "postgresql_role.myrole2",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_role.role_with_create_database",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_role.role_with_defaults",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_role.sub_role",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

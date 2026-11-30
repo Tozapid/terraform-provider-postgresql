@@ -48,6 +48,21 @@ func TestAccPostgresqlSchema_Basic(t *testing.T) {
 					resource.TestCheckResourceAttr("postgresql_schema.test3", "policy.1.role", "role_all_without_grant"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_schema.test1",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_schema.test2",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_schema.test3",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

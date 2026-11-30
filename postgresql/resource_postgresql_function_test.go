@@ -43,6 +43,11 @@ resource "postgresql_function" "basic_function" {
 						"postgresql_function.basic_function", "language", "plpgsql"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_function.basic_function",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

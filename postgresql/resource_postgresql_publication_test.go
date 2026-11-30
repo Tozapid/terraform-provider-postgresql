@@ -560,6 +560,11 @@ resource "postgresql_publication" "test" {
 						"postgresql_publication.test", fmt.Sprintf("%s.3", pubPublishAttr), "truncate"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_publication.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }
