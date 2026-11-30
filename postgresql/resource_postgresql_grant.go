@@ -481,7 +481,12 @@ JOIN pg_namespace ON pg_namespace.oid = pg_proc.pronamespace
 LEFT JOIN (
     select acls.*
     from (
-             SELECT proname, pronamespace, (aclexplode(proacl)).* FROM pg_proc
+             -- Only the ACLs of the schema: aclexplode over every function
+             -- of a large database made each refresh slow.
+             SELECT p.proname, p.pronamespace, (aclexplode(p.proacl)).*
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = $2 AND p.proacl IS NOT NULL
          ) acls
     WHERE grantee = $1
 ) privs
@@ -503,7 +508,12 @@ FROM pg_class
 JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
 LEFT JOIN (
     SELECT acls.* FROM (
-        SELECT relname, relnamespace, relkind, (aclexplode(relacl)).* FROM pg_class c
+        -- Only the ACLs of the schema and kind: aclexplode over every
+        -- relation of a large database made each refresh slow.
+        SELECT c.relname, c.relnamespace, c.relkind, (aclexplode(c.relacl)).*
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $2 AND c.relkind = $3 AND c.relacl IS NOT NULL
     ) as acls
     WHERE grantee=$1
 ) privs
@@ -878,8 +888,30 @@ func getRolesToGrant(txn *sql.Tx, d *schema.ResourceData) ([]string, error) {
 	owners := []string{}
 	objectType := d.Get("object_type")
 
-	if objectType == "database" || objectType == "foreign_data_wrapper" || objectType == "foreign_server" {
-		return owners, nil
+	// The owner of the database, wrapper or server: a GRANT by a user with no
+	// privilege on it only raises the warning "no privileges were granted",
+	// so without superuser the grant was silently lost (and planned again).
+	var ownerQuery string
+	var ownerArg any
+	switch objectType {
+	case "database":
+		ownerQuery, ownerArg = "SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = $1", d.Get("database")
+	case "foreign_data_wrapper":
+		ownerQuery, ownerArg = "SELECT pg_catalog.pg_get_userbyid(fdwowner) FROM pg_catalog.pg_foreign_data_wrapper WHERE fdwname = $1", d.Get("objects").(*schema.Set).List()[0]
+	case "foreign_server":
+		ownerQuery, ownerArg = "SELECT pg_catalog.pg_get_userbyid(srvowner) FROM pg_catalog.pg_foreign_server WHERE srvname = $1", d.Get("objects").(*schema.Set).List()[0]
+	}
+	if ownerQuery != "" {
+		var owner string
+		err := txn.QueryRow(ownerQuery, ownerArg).Scan(&owner)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			// Gone: the revoke skips it (revokeMissingCodes).
+			return owners, nil
+		case err != nil:
+			return nil, fmt.Errorf("could not read the owner of the %s: %w", objectType, err)
+		}
+		return resolveOwners(txn, []string{owner})
 	}
 
 	schemaName := d.Get("schema").(string)

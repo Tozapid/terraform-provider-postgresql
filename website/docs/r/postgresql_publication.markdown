@@ -26,6 +26,9 @@ resource "postgresql_publication" "publication" {
 - `database` - (Optional) Which database to create the publication on. Defaults to provider database.
 - `tables` - (Optional) Which tables add to the publication. By defaults no tables added. Format of table is `<schema_name>.<table_name>`. If `<schema_name>` is not specified - default database schema will be used.  Table string must be listed in alphabetical order.
 - `all_tables` - (Optional) Should be ALL TABLES added to the publication. Defaults to 'false'
+- `schemas` - (Optional) Publishes every current and future table of these schemas (`FOR TABLES IN SCHEMA`),
+  PostgreSQL 15 or above. Can be combined with `tables`, not with `all_tables`; the tables published through their
+  schema are not listed in `tables`.
 - `owner` - (Optional) Who owns the publication. Defaults to provider user.
 - `drop_cascade` - (Optional) Should all subsequent resources of the publication be dropped. Defaults to 'false'
 - `publish_param` - (Optional) Which 'publish' options should be turned on. Default to 'insert','update','delete'

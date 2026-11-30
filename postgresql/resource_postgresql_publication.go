@@ -17,6 +17,7 @@ const (
 	pubDatabaseAttr                = "database"
 	pubAllTablesAttr               = "all_tables"
 	pubTablesAttr                  = "tables"
+	pubSchemasAttr                 = "schemas"
 	pubDropCascadeAttr             = "drop_cascade"
 	pubPublishAttr                 = "publish_param"
 	pubPublishViaPartitionRootAttr = "publish_via_partition_root_param"
@@ -63,6 +64,13 @@ func resourcePostgreSQLPublication() *schema.Resource {
 				ForceNew:      false,
 				Elem:          &schema.Schema{Type: schema.TypeString},
 				Description:   "Sets the tables list to publish",
+				ConflictsWith: []string{pubAllTablesAttr},
+			},
+			pubSchemasAttr: {
+				Type:          schema.TypeSet,
+				Optional:      true,
+				Elem:          &schema.Schema{Type: schema.TypeString},
+				Description:   "Publishes every current and future table of these schemas (FOR TABLES IN SCHEMA). Requires PostgreSQL 15 or above.",
 				ConflictsWith: []string{pubAllTablesAttr},
 			},
 			pubAllTablesAttr: {
@@ -116,7 +124,7 @@ func resourcePostgreSQLPublicationUpdate(db *DBConnection, d *schema.ResourceDat
 		return fmt.Errorf("could not update publication owner: %w", err)
 	}
 
-	if err := setPubTables(txn, d); err != nil {
+	if err := setPubTables(txn, d, db.featureSupported(featurePublicationSchemas)); err != nil {
 		return fmt.Errorf("could not update publication tables: %w", err)
 	}
 
@@ -172,9 +180,12 @@ func setPubOwner(txn *sql.Tx, d *schema.ResourceData) error {
 	return nil
 }
 
-func setPubTables(txn *sql.Tx, d *schema.ResourceData) error {
-	if !d.HasChange(pubTablesAttr) {
+func setPubTables(txn *sql.Tx, d *schema.ResourceData, schemasSupported bool) error {
+	if !d.HasChange(pubTablesAttr) && !d.HasChange(pubSchemasAttr) {
 		return nil
+	}
+	if d.HasChange(pubSchemasAttr) && !schemasSupported {
+		return fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
 	}
 
 	var queries []string
@@ -186,22 +197,26 @@ func setPubTables(txn *sql.Tx, d *schema.ResourceData) error {
 	if elem, ok := isUniqueArr(newList); !ok {
 		return fmt.Errorf("'%s' is duplicated for attribute `%s`", elem.(string), pubTablesAttr)
 	}
-	dropped := arrayDifference(oldList, newList)
-	added := arrayDifference(newList, oldList)
+	oldSchemas, newSchemas := d.GetChange(pubSchemasAttr)
 
-	for _, p := range added {
-		query := fmt.Sprintf("ALTER PUBLICATION %s ADD TABLE %s", pubName, quoteTableName(p.(string)))
-		queries = append(queries, query)
+	// Schemas are dropped first and added last: a table may move from an
+	// explicit table to one published by its schema, or back.
+	for _, s := range arrayDifference(oldSchemas.(*schema.Set).List(), newSchemas.(*schema.Set).List()) {
+		queries = append(queries, fmt.Sprintf("ALTER PUBLICATION %s DROP TABLES IN SCHEMA %s", pubName, pq.QuoteIdentifier(s.(string))))
 	}
-
-	for _, p := range dropped {
-		query := fmt.Sprintf("ALTER PUBLICATION %s DROP TABLE %s", pubName, quoteTableName(p.(string)))
-		queries = append(queries, query)
+	for _, p := range arrayDifference(oldList, newList) {
+		queries = append(queries, fmt.Sprintf("ALTER PUBLICATION %s DROP TABLE %s", pubName, quoteTableName(p.(string))))
+	}
+	for _, p := range arrayDifference(newList, oldList) {
+		queries = append(queries, fmt.Sprintf("ALTER PUBLICATION %s ADD TABLE %s", pubName, quoteTableName(p.(string))))
+	}
+	for _, s := range arrayDifference(newSchemas.(*schema.Set).List(), oldSchemas.(*schema.Set).List()) {
+		queries = append(queries, fmt.Sprintf("ALTER PUBLICATION %s ADD TABLES IN SCHEMA %s", pubName, pq.QuoteIdentifier(s.(string))))
 	}
 
 	for _, query := range queries {
 		if _, err := txn.Exec(query); err != nil {
-			return fmt.Errorf("could not alter publication table: %w", err)
+			return fmt.Errorf("could not alter publication tables or schemas: %w", err)
 		}
 	}
 	return nil
@@ -233,7 +248,7 @@ func resourcePostgreSQLPublicationCreate(db *DBConnection, d *schema.ResourceDat
 
 	name := d.Get(pubNameAttr).(string)
 	databaseName := getDatabaseForPublication(d, db.client.databaseName)
-	tables, err := getTablesForPublication(d)
+	tables, err := getTablesForPublication(d, db.featureSupported(featurePublicationSchemas))
 	if err != nil {
 		return fmt.Errorf("could not get tables for publication: %w", err)
 	}
@@ -365,9 +380,20 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 		return fmt.Errorf("error reading publication info: %w", err)
 	}
 
+	// The tables of the publication. Without FOR ALL TABLES, only the
+	// explicit ones: pg_publication_tables also lists those published through
+	// their schema, which belong to `schemas`.
 	query = `SELECT CONCAT(schemaname,'.',tablename) as fulltablename ` +
 		`FROM pg_catalog.pg_publication_tables ` +
 		`WHERE pubname = $1`
+	if !puballtables {
+		query = `SELECT CONCAT(n.nspname,'.',c.relname) as fulltablename ` +
+			`FROM pg_catalog.pg_publication_rel pr ` +
+			`JOIN pg_catalog.pg_publication p ON p.oid = pr.prpubid ` +
+			`JOIN pg_catalog.pg_class c ON c.oid = pr.prrelid ` +
+			`JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ` +
+			`WHERE p.pubname = $1`
+	}
 
 	rows, err := txn.Query(query, pqQuoteLiteral(PublicationName))
 	if err != nil {
@@ -390,6 +416,15 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("got rows.Err: %w", err)
 	}
+
+	var schemas []string
+	if db.featureSupported(featurePublicationSchemas) {
+		schemas, err = readPublicationSchemas(txn, PublicationName)
+		if err != nil {
+			return err
+		}
+	}
+	d.Set(pubSchemasAttr, schemas)
 
 	if pubinsert {
 		publishParams = append(publishParams, "insert")
@@ -462,29 +497,38 @@ func getDatabaseForPublication(d *schema.ResourceData, databaseName string) stri
 	return databaseName
 }
 
-func getTablesForPublication(d *schema.ResourceData) (string, error) {
-	var tablesString string
-	setTables, ok := d.GetOk(pubTablesAttr)
-	isAllTables, isAllOk := d.GetOk(pubAllTablesAttr)
-
-	if isAllOk {
-		if isAllTables.(bool) {
-			tablesString = "FOR ALL TABLES"
-		}
+func getTablesForPublication(d *schema.ResourceData, schemasSupported bool) (string, error) {
+	if isAllTables, ok := d.GetOk(pubAllTablesAttr); ok && isAllTables.(bool) {
+		return "FOR ALL TABLES", nil
 	}
-	if ok {
+
+	var objects []string
+	if setTables, ok := d.GetOk(pubTablesAttr); ok {
 		tables := setTables.(*schema.Set).List()
-		var tlist []string
 		if elem, ok := isUniqueArr(tables); !ok {
-			return tablesString, fmt.Errorf("'%s' is duplicated for attribute `%s`", elem.(string), pubTablesAttr)
+			return "", fmt.Errorf("'%s' is duplicated for attribute `%s`", elem.(string), pubTablesAttr)
 		}
+		var tlist []string
 		for _, t := range tables {
 			tlist = append(tlist, quoteTableName(t.(string)))
 		}
-		tablesString = fmt.Sprintf("FOR TABLE %s", strings.Join(tlist, ", "))
+		objects = append(objects, "TABLE "+strings.Join(tlist, ", "))
+	}
+	if setSchemas, ok := d.GetOk(pubSchemasAttr); ok {
+		if !schemasSupported {
+			return "", fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
+		}
+		var slist []string
+		for _, s := range setSchemas.(*schema.Set).List() {
+			slist = append(slist, pq.QuoteIdentifier(s.(string)))
+		}
+		objects = append(objects, "TABLES IN SCHEMA "+strings.Join(slist, ", "))
 	}
 
-	return tablesString, nil
+	if len(objects) == 0 {
+		return "", nil
+	}
+	return "FOR " + strings.Join(objects, ", "), nil
 }
 
 func validatedPublicationPublishParams(paramList []any) ([]string, error) {
@@ -590,4 +634,33 @@ func getDBPublicationName(d *schema.ResourceData, client *Client) (string, strin
 func getPublicationNameFromID(ID string) string {
 	splitted := strings.Split(ID, ".")
 	return splitted[0]
+}
+
+// readPublicationSchemas lists the schemas published with FOR TABLES IN SCHEMA.
+func readPublicationSchemas(txn *sql.Tx, publication string) ([]string, error) {
+	rows, err := txn.Query(
+		`SELECT n.nspname FROM pg_catalog.pg_publication_namespace pn
+		 JOIN pg_catalog.pg_publication p ON p.oid = pn.pnpubid
+		 JOIN pg_catalog.pg_namespace n ON n.oid = pn.pnnspid
+		 WHERE p.pubname = $1`,
+		publication,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not get publication schemas: %w", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			log.Printf("error closing rows: %v", err)
+		}
+	}()
+
+	var schemas []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, fmt.Errorf("could not scan publication schema: %w", err)
+		}
+		schemas = append(schemas, s)
+	}
+	return schemas, rows.Err()
 }

@@ -639,3 +639,51 @@ resource "postgresql_role" "switch_role" {
 		},
 	})
 }
+
+func TestParsePgMilliseconds(t *testing.T) {
+	cases := map[string]int{
+		"0": 0, "30000": 30000, "30s": 30000, "1min": 60000, "2h": 7200000,
+		"1d": 86400000, "250ms": 250, "1500us": 2, "1.5s": 1500, "'30s'": 30000,
+	}
+	for value, expected := range cases {
+		got, err := parsePgMilliseconds(value)
+		if err != nil || got != expected {
+			t.Errorf("parsePgMilliseconds(%q) = %d, %v; expected %d", value, got, err, expected)
+		}
+	}
+	for _, value := range []string{"", "abc", "10 lightyears"} {
+		if _, err := parsePgMilliseconds(value); err == nil {
+			t.Errorf("parsePgMilliseconds(%q) should fail", value)
+		}
+	}
+}
+
+// statement_timeout set outside of Terraform with a unit ('30s') used to break
+// the refresh of the role: "strconv.Atoi: parsing "30s": invalid syntax".
+func TestAccPostgresqlRole_TimeoutWithUnit(t *testing.T) {
+	config := `
+resource "postgresql_role" "timeout" {
+  name                                = "tf_tests_timeout_unit"
+  statement_timeout                   = 30000
+  idle_in_transaction_session_timeout = 60000
+}
+`
+	resource.Test(t, resource.TestCase{
+		PreCheck:     func() { testAccPreCheck(t) },
+		Providers:    testAccProviders,
+		CheckDestroy: testAccCheckPostgresqlRoleDestroy,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				// The same durations, written with units: nothing to change.
+				PreConfig: func() {
+					dsn := testConnStr(t, "postgres")
+					dbExecute(t, dsn, "ALTER ROLE tf_tests_timeout_unit SET statement_timeout TO '30s'")
+					dbExecute(t, dsn, "ALTER ROLE tf_tests_timeout_unit SET idle_in_transaction_session_timeout TO '1min'")
+				},
+				Config:   config,
+				PlanOnly: true,
+			},
+		},
+	})
+}
