@@ -48,9 +48,11 @@ signs:
       - "${signature}"
       - "--detach-sign"
       - "${artifact}"
-release: {}
-  # If you want to manually examine the release before its live, uncomment this line:
-  # draft: true
+release:
+  # Immutable releases are on in the repository: assets cannot be added to a
+  # published release. GoReleaser uploads everything to a draft, and the CI
+  # workflow publishes it afterwards.
+  draft: true
 changelog:
   use: github
   sort: asc
