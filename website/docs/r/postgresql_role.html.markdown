@@ -137,7 +137,9 @@ resource "postgresql_role" "app_user" {
   change the password specified in `password_wo`. Must be used together with `password_wo`.
   Conflicts with `password`.
 
-* `roles` - (Optional) Defines list of roles which will be granted to this new role.
+* `roles` - (Optional) Defines list of roles which will be granted to this new role. When it is not set, the
+  memberships of the role are left as they are (e.g. managed by `postgresql_grant_role`); an empty list revokes
+  them all.
 
 * `search_path` - (Optional) Alters the search path of this new role. Note that
   due to limitations in the implementation, values cannot contain the substring

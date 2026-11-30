@@ -624,6 +624,31 @@ func pgLockRole(txn *sql.Tx, role string) error {
 	return nil
 }
 
+// privilegesLockKey is the advisory lock (two-key form, which does not collide
+// with the single-key locks on role and database OIDs) taken by every change of
+// privileges in a database.
+const privilegesLockKey = 0x7466_7067 // "tfpg"
+
+// pgLockPrivileges serializes the changes of privileges (GRANT/REVOKE,
+// ALTER DEFAULT PRIVILEGES, role memberships) made through the current
+// database. Terraform runs resources in parallel, and two such statements
+// updating the same catalog row at once (the ACL of a schema, the memberships
+// granted to the current user by withRolesGranted...) fail with
+// "tuple concurrently updated" (cyrilgdn/terraform-provider-postgresql#178).
+//
+// It must be the first advisory lock of the transaction: the role locks taken
+// afterwards then never wait on each other in a different order.
+func pgLockPrivileges(txn *sql.Tx) error {
+	// Disable statement timeout for this connection otherwise the lock could fail
+	if _, err := txn.Exec("SET statement_timeout = 0"); err != nil {
+		return fmt.Errorf("could not disable statement_timeout: %w", err)
+	}
+	if _, err := txn.Exec("SELECT pg_advisory_xact_lock($1, 0)", privilegesLockKey); err != nil {
+		return fmt.Errorf("could not get advisory lock for privileges: %w", err)
+	}
+	return nil
+}
+
 // Lock a database and all his members to avoid concurrent updates on some resources
 func pgLockDatabase(txn *sql.Tx, database string) error {
 	// Disable statement timeout for this connection otherwise the lock could fail

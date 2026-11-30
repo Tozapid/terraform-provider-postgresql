@@ -176,6 +176,10 @@ func resourcePostgreSQLGrantCreateOrUpdate(db *DBConnection, d *schema.ResourceD
 	}
 	defer deferredRollback(txn)
 
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
+
 	role := d.Get("role").(string)
 	if err := pgLockRole(txn, role); err != nil {
 		return err
@@ -232,6 +236,10 @@ func resourcePostgreSQLGrantDelete(db *DBConnection, d *schema.ResourceData) err
 		return err
 	}
 	defer deferredRollback(txn)
+
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
 
 	role := d.Get("role").(string)
 	if err := pgLockRole(txn, role); err != nil {
