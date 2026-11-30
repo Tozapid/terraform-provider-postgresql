@@ -34,6 +34,11 @@ func TestAccPostgresqlSecurityLabel_Basic(t *testing.T) {
 						"postgresql_security_label.test_label", "label", "secret"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_security_label.test_label",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

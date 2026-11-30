@@ -58,3 +58,11 @@ Changing this value
 * `server_version` - (Optional) Optional server version, potentially useful to foreign-data wrappers.
 * `server_owner` - (Optional) By default, the user who defines the server becomes its owner. Set this value to configure the new owner of the foreign server.
 * `drop_cascade` - (Optional) When true, will drop objects that depend on the server (such as user mappings), and in turn all objects that depend on those objects . (Default: false)
+
+## Import
+
+A foreign server can be imported by its name, e.g.
+
+`terraform import postgresql_server.myserver myserver`
+
+`drop_cascade` is not stored by PostgreSQL: after an import it takes its default value until it is set in the configuration.

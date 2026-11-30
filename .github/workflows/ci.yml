@@ -91,18 +91,42 @@ jobs:
         run: go build ./...
 
   testacc:
-    name: Acceptance tests (PostgreSQL ${{ matrix.pgversion }})
+    name: Acceptance tests (PostgreSQL ${{ matrix.pgversion }}, ${{ matrix.suite }})
     runs-on: ubuntu-latest
     needs: [lint, test]
     strategy:
       fail-fast: false
       matrix:
         pgversion: [18, 17, 16, 15, 14, 13, 12]
+        # superuser: a real superuser; rds: an RDS-like admin without it.
+        suite: [superuser, rds]
     env:
       PGVERSION: ${{ matrix.pgversion }}
+      TESTACC_SUITES: ${{ matrix.suite }}
+      PG_IMAGE: tf-provider-postgresql-test:${{ matrix.pgversion }}
+      PG_IMAGE_TAR: ${{ github.workspace }}/../pg-image.tar
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      # The image compiles dummy_seclabel (about a minute): it is built once
+      # per PostgreSQL version and tests/build content, then loaded.
+      - name: Restore PostgreSQL image
+        id: pg-image
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.PG_IMAGE_TAR }}
+          key: pg-image-${{ matrix.pgversion }}-${{ hashFiles('tests/build/**') }}
+
+      - name: Load PostgreSQL image
+        if: steps.pg-image.outputs.cache-hit == 'true'
+        run: docker load -i "$PG_IMAGE_TAR"
+
+      - name: Build PostgreSQL image
+        if: steps.pg-image.outputs.cache-hit != 'true'
+        run: |
+          docker compose -f tests/docker-compose.yml build
+          docker save "$PG_IMAGE" -o "$PG_IMAGE_TAR"
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -118,10 +142,24 @@ jobs:
       - name: testacc
         run: make testacc
 
+  # One stable check name for branch protection, whatever the matrix is.
+  acceptance:
+    name: Acceptance tests
+    runs-on: ubuntu-latest
+    needs: [testacc]
+    if: always()
+    steps:
+      - name: Matrix result
+        env:
+          RESULT: ${{ needs.testacc.result }}
+        run: |
+          echo "testacc: $RESULT"
+          [ "$RESULT" = "success" ]
+
   release:
     name: Release
     runs-on: ubuntu-latest
-    needs: [lint, test, testacc]
+    needs: [lint, test, acceptance]
     if: >-
       github.event_name == 'push'
       && github.ref == 'refs/heads/main'
@@ -146,12 +184,15 @@ jobs:
       - name: Create tag
         if: steps.version.outputs.version != ''
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+        # Through the API, not `git push`: GitHub refuses a pushed ref from
+        # GITHUB_TOKEN when the commit changes .github/workflows ("without
+        # `workflows` permission"), and that permission cannot be granted to it.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$VERSION" -m "Release $VERSION"
-          git push origin "$VERSION"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${VERSION}" -f sha="${GITHUB_SHA}"
+          git tag "$VERSION" "$GITHUB_SHA"
 
       - name: Set up Go
         if: steps.version.outputs.version != ''

@@ -32,6 +32,11 @@ func TestAccPostgresqlReplicationSlot_Basic(t *testing.T) {
 						"postgresql_replication_slot.myslot", "plugin", "test_decoding"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_replication_slot.myslot",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

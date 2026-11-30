@@ -30,5 +30,8 @@ run_suite() {
     log "cleanup ($1)" && cleanup
 }
 
-run_suite "superuser"
-run_suite "rds"
+# TESTACC_SUITES picks the suites ("superuser", "rds"); CI runs each in its
+# own job.
+for suite in ${TESTACC_SUITES:-superuser rds}; do
+  run_suite "$suite"
+done

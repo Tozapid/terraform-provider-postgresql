@@ -106,6 +106,41 @@ func TestAccPostgresqlDatabase_Basic(t *testing.T) {
 						"postgresql_database.pg_default_opts", "is_template", "true"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_database.mydb",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// PostgreSQL keeps neither the template of a database nor this flag.
+				ImportStateVerifyIgnore: []string{"alter_object_ownership", "template"},
+			},
+			{
+				ResourceName:      "postgresql_database.default_opts",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// PostgreSQL keeps neither the template of a database nor this flag.
+				ImportStateVerifyIgnore: []string{"alter_object_ownership", "template"},
+			},
+			{
+				ResourceName:      "postgresql_database.modified_opts",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// PostgreSQL keeps neither the template of a database nor this flag.
+				ImportStateVerifyIgnore: []string{"alter_object_ownership", "template"},
+			},
+			{
+				ResourceName:      "postgresql_database.pathological_opts",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// PostgreSQL keeps neither the template of a database nor this flag.
+				ImportStateVerifyIgnore: []string{"alter_object_ownership", "template"},
+			},
+			{
+				ResourceName:      "postgresql_database.pg_default_opts",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// PostgreSQL keeps neither the template of a database nor this flag.
+				ImportStateVerifyIgnore: []string{"alter_object_ownership", "template"},
+			},
 		},
 	})
 }

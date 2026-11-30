@@ -40,3 +40,9 @@ resource "postgresql_security_label" "workload" {
 ## Import
 
 Security label is an attribute that can be added multiple times, so no import is needed, simply apply again.
+
+It can nevertheless be imported using the label provider, the object type and the object name separated by dots, e.g.
+
+`terraform import postgresql_security_label.workload dummy.role.my_role`
+
+The object name comes last and may itself contain dots (e.g. a schema-qualified name).
