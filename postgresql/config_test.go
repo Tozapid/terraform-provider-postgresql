@@ -142,3 +142,32 @@ func TestConnectWithRetryGivesUpAfterMaxConnRetries(t *testing.T) {
 		t.Errorf("expected exactly 4 connection attempts (1 initial + MaxConnRetries), got %d", got)
 	}
 }
+
+func TestMaskPassword(t *testing.T) {
+	cases := []struct {
+		name, message, password, expected string
+	}{
+		{"empty password", "dial tcp: refused", "", "dial tcp: refused"},
+		{"plain", "pq: password authentication failed: s3cret", "s3cret", "pq: password authentication failed: XXXX"},
+		{
+			"path escaped in a URL",
+			"open gcppostgres://postgres:p%40ss%2Fw%3Ard@host:5432/db: refused",
+			"p@ss/w:rd",
+			"open gcppostgres://postgres:XXXX@host:5432/db: refused",
+		},
+		{
+			"query escaped",
+			"bad dsn password=p%40ss+word",
+			"p@ss word",
+			"bad dsn password=XXXX",
+		},
+		{"several times", "a s3cret b s3cret c s3cret", "s3cret", "a XXXX b XXXX c XXXX"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := maskPassword(c.message, c.password); got != c.expected {
+				t.Errorf("maskPassword(%q) = %q, expected %q", c.message, got, c.expected)
+			}
+		})
+	}
+}

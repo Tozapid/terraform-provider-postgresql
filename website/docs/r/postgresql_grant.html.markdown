@@ -51,6 +51,8 @@ resource "postgresql_grant" "read_insert_column" {
 * `columns` - (Optional) The columns upon which to grant the privileges. Required when `object_type` is `column`. You cannot specify this option if the `object_type` is not `column`.
 * `with_grant_option` - (Optional) Whether the recipient of these privileges can grant the same privileges to others. Defaults to false.
 
+Objects dropped outside of Terraform (tables, schemas, functions, the database or the role) have nothing left to
+revoke: removing them from `objects`, or destroying the grant, skips them instead of failing.
 
 ## Examples
 

@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -740,10 +741,67 @@ func revokeRolePrivileges(txn *sql.Tx, d *schema.ResourceData, usePrevious bool)
 		// Query is empty, don't run anything
 		return nil
 	}
-	if _, err := txn.Exec(query); err != nil {
-		return fmt.Errorf("could not execute revoke query: %w", err)
+
+	missing, err := execRevoke(txn, query)
+	if err != nil || !missing {
+		return err
+	}
+
+	// Something the statement names is gone. With a list of objects, the
+	// others may still exist: revoke them one by one.
+	objects, ok := getter("objects").(*schema.Set)
+	if !ok || objects.Len() <= 1 {
+		return nil
+	}
+	for _, object := range objects.List() {
+		single := schema.NewSet(schema.HashString, []any{object})
+		objectQuery := createRevokeQuery(func(name string) any {
+			if name == "objects" {
+				return single
+			}
+			return getter(name)
+		})
+		if _, err := execRevoke(txn, objectQuery); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// revokeMissingCodes are the errors of a REVOKE whose object (or grantee) no
+// longer exists, dropped outside of Terraform: there is nothing to revoke
+// (cyrilgdn/terraform-provider-postgresql#362).
+var revokeMissingCodes = map[string]bool{
+	"42P01": true, // undefined_table
+	"3F000": true, // invalid_schema_name
+	"42883": true, // undefined_function
+	"3D000": true, // invalid_catalog_name (database)
+	"42704": true, // undefined_object (role, foreign server, wrapper...)
+}
+
+// execRevoke runs a REVOKE in a savepoint, so that a missing object does not
+// abort the transaction. missing reports that the object was not found.
+func execRevoke(txn *sql.Tx, query string) (missing bool, err error) {
+	if _, err := txn.Exec("SAVEPOINT tf_revoke"); err != nil {
+		return false, fmt.Errorf("could not create savepoint: %w", err)
+	}
+
+	if _, err := txn.Exec(query); err != nil {
+		var pqErr *pq.Error
+		if !errors.As(err, &pqErr) || !revokeMissingCodes[string(pqErr.Code)] {
+			return false, fmt.Errorf("could not execute revoke query: %w", err)
+		}
+		log.Printf("[WARN] nothing to revoke, %s: %v", query, err)
+		if _, err := txn.Exec("ROLLBACK TO SAVEPOINT tf_revoke"); err != nil {
+			return false, fmt.Errorf("could not roll back to savepoint: %w", err)
+		}
+		return true, nil
+	}
+
+	if _, err := txn.Exec("RELEASE SAVEPOINT tf_revoke"); err != nil {
+		return false, fmt.Errorf("could not release savepoint: %w", err)
+	}
+	return false, nil
 }
 
 func checkRoleDBSchemaExists(db *DBConnection, d *schema.ResourceData) (bool, error) {

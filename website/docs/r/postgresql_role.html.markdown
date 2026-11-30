@@ -128,6 +128,11 @@ resource "postgresql_role" "app_user" {
 * `password` - (Optional) Sets the role's password. A password is only of use
   for roles having the `login` attribute set to true.
 
+  When the server stores SCRAM-SHA-256 passwords (`password_encryption`, the default since PostgreSQL 14),
+  the provider sends the SCRAM-SHA-256 hash of `password` and `password_wo`, not the password itself, so that
+  a statement logged by the server (`log_statement`, pgaudit...) does not hold it. Passwords that are not
+  printable ASCII, and passwords given as a hash (`md5...`, `SCRAM-SHA-256$...`), are sent as they are.
+
 * `password_wo` - (Optional) Sets the role's password without storing it in the state file.
   This is useful for managing passwords securely. Must be used together with `password_wo_version`.
   Conflicts with `password`.
@@ -167,6 +172,8 @@ resource "postgresql_role" "app_user" {
   second steps taken when removing a ROLE from a database (the second step being
   an implicit
   [`DROP OWNED`](https://www.postgresql.org/docs/current/static/sql-drop-owned.html)).
+  The objects and privileges of the role in the other databases of the cluster (found in `pg_shdepend`) are
+  reassigned and dropped too, database by database.
 
 * `statement_timeout` - (Optional) Defines [`statement_timeout`](https://www.postgresql.org/docs/current/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-STATEMENT) setting for this role which allows to abort any statement that takes more than the specified amount of time.
 
