@@ -15,11 +15,13 @@ func resourcePostgreSQLSubscription() *schema.Resource {
 	return &schema.Resource{
 		Create:   PGResourceFunc(resourcePostgreSQLSubscriptionCreate),
 		Read:     PGResourceFunc(resourcePostgreSQLSubscriptionRead),
+		Update:   PGResourceFunc(resourcePostgreSQLSubscriptionUpdate),
 		Delete:   PGResourceFunc(resourcePostgreSQLSubscriptionDelete),
 		Exists:   PGResourceExistsFunc(resourcePostgreSQLSubscriptionExists),
 		Importer: &schema.ResourceImporter{StateContext: schema.ImportStatePassthroughContext},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("subscription"),
 			"name": {
 				Type:         schema.TypeString,
 				Required:     true,
@@ -101,6 +103,10 @@ func resourcePostgreSQLSubscriptionCreate(db *DBConnection, d *schema.ResourceDa
 
 	d.SetId(generateSubscriptionID(d, databaseName))
 
+	if err := setComment(conn, d, "SUBSCRIPTION "+pq.QuoteIdentifier(subName)); err != nil {
+		return err
+	}
+
 	return resourcePostgreSQLSubscriptionReadImpl(db, d)
 }
 
@@ -172,7 +178,44 @@ func resourcePostgreSQLSubscriptionReadImpl(db *DBConnection, d *schema.Resource
 		d.Set("slot_name", slotName)
 	}
 
+	// pg_subscription is a shared catalog, but the comment of a subscription
+	// is kept in pg_description of its database (obj_description). Like
+	// pg_subscription above, this may be refused to a non-superuser: the
+	// comment is then left as it is in the state.
+	if err := readComment(txn, d,
+		"SELECT obj_description(s.oid, 'pg_subscription') FROM pg_catalog.pg_subscription s "+
+			"JOIN pg_catalog.pg_database d ON d.oid = s.subdbid "+
+			"WHERE s.subname = $1 AND d.datname = current_database()", subName,
+	); err != nil {
+		log.Printf("[WARN] could not read the comment of subscription %s: %v", subName, err)
+	}
+
 	return nil
+}
+
+// resourcePostgreSQLSubscriptionUpdate changes the comment: every other
+// attribute forces a new subscription.
+func resourcePostgreSQLSubscriptionUpdate(db *DBConnection, d *schema.ResourceData) error {
+	databaseName, subName, err := getDBSubscriptionName(d, db.client)
+	if err != nil {
+		return fmt.Errorf("could not get subscription name: %w", err)
+	}
+
+	txn, err := startTransaction(db.client, databaseName)
+	if err != nil {
+		return fmt.Errorf("could not start transaction: %w", err)
+	}
+	defer deferredRollback(txn)
+
+	if err := setComment(txn, d, "SUBSCRIPTION "+pq.QuoteIdentifier(subName)); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(); err != nil {
+		return fmt.Errorf("could not commit comment of subscription %s: %w", subName, err)
+	}
+
+	return resourcePostgreSQLSubscriptionReadImpl(db, d)
 }
 
 func resourcePostgreSQLSubscriptionDelete(db *DBConnection, d *schema.ResourceData) error {

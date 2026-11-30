@@ -41,6 +41,7 @@ func resourcePostgreSQLSchema() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("schema"),
 			schemaNameAttr: {
 				Type:        schema.TypeString,
 				Required:    true,
@@ -143,7 +144,10 @@ func resourcePostgreSQLSchemaCreate(db *DBConnection, d *schema.ResourceData) er
 	}
 
 	if err := withRolesGranted(txn, rolesToGrant, func() error {
-		return createSchema(db, txn, d)
+		if err := createSchema(db, txn, d); err != nil {
+			return err
+		}
+		return setComment(txn, d, "SCHEMA "+pq.QuoteIdentifier(d.Get(schemaNameAttr).(string)))
 	}); err != nil {
 		return err
 	}
@@ -359,7 +363,9 @@ func resourcePostgreSQLSchemaReadImpl(db *DBConnection, d *schema.ResourceData) 
 		d.Set(schemaDatabaseAttr, database)
 		d.SetId(generateSchemaID(d, database))
 
-		return nil
+		return readComment(txn, d,
+			"SELECT obj_description(oid, 'pg_namespace') FROM pg_catalog.pg_namespace WHERE nspname = $1", schemaName,
+		)
 	}
 }
 
@@ -381,6 +387,12 @@ func resourcePostgreSQLSchemaUpdate(db *DBConnection, d *schema.ResourceData) er
 	}
 
 	if err := setSchemaPolicy(txn, d); err != nil {
+		return err
+	}
+
+	if err := setCommentAsOwner(txn, d,
+		"SCHEMA "+pq.QuoteIdentifier(d.Get(schemaNameAttr).(string)), d.Get(schemaOwnerAttr).(string),
+	); err != nil {
 		return err
 	}
 

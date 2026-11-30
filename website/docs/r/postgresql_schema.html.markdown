@@ -61,6 +61,8 @@ resource "postgresql_schema" "my_schema" {
 * `owner` - (Optional) The ROLE who owns the schema.
 * `if_not_exists` - (Optional) When true, use the existing schema if it exists. (Default: true)
 * `drop_cascade` - (Optional) When true, will also drop all the objects that are contained in the schema. (Default: false)
+* `comment` - (Optional) The comment of the schema (`COMMENT ON`). When it is not set, the comment is left
+  as it is, including one set outside of Terraform; an empty string removes it.
 * `policy` - (Optional) Can be specified multiple times for each policy.  Each
     policy block supports fields documented below.
 

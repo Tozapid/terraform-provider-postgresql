@@ -47,6 +47,7 @@ func resourcePostgreSQLFunction() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("function"),
 			funcSchemaAttr: {
 				Type:        schema.TypeString,
 				Optional:    true,
@@ -282,6 +283,12 @@ func resourcePostgreSQLFunctionReadImpl(db *DBConnection, d *schema.ResourceData
 		return fmt.Errorf("error reading function: %w", err)
 	}
 
+	if err := readComment(txn, d,
+		"SELECT obj_description(to_regprocedure($1), 'pg_proc')", functionSignature,
+	); err != nil {
+		return err
+	}
+
 	if err := txn.Commit(); err != nil {
 		return err
 	}
@@ -450,6 +457,21 @@ func createFunction(db *DBConnection, d *schema.ResourceData, replace bool) erro
 
 	if _, err := txn.Exec(sql); err != nil {
 		return err
+	}
+
+	// CREATE OR REPLACE keeps the comment: it is set only when it changes.
+	if d.HasChange(commentAttr) {
+		functionID, err := generateFunctionID(db, d)
+		if err != nil {
+			return err
+		}
+		_, signature, err := expandFunctionID(functionID, d, db)
+		if err != nil {
+			return err
+		}
+		if err := setComment(txn, d, "FUNCTION "+signature); err != nil {
+			return err
+		}
 	}
 
 	if err := txn.Commit(); err != nil {

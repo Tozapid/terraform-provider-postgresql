@@ -39,6 +39,7 @@ func resourcePostgreSQLDatabase() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("database"),
 			dbNameAttr: {
 				Type:        schema.TypeString,
 				Required:    true,
@@ -119,6 +120,10 @@ func resourcePostgreSQLDatabaseCreate(db *DBConnection, d *schema.ResourceData) 
 	}
 
 	d.SetId(d.Get(dbNameAttr).(string))
+
+	if err := setDBComment(db, d); err != nil {
+		return err
+	}
 
 	return resourcePostgreSQLDatabaseReadImpl(db, d)
 }
@@ -364,6 +369,12 @@ func resourcePostgreSQLDatabaseReadImpl(db *DBConnection, d *schema.ResourceData
 	d.Set(dbCTypeAttr, dbCType)
 	d.Set(dbTablespaceAttr, dbTablespaceName)
 	d.Set(dbConnLimitAttr, dbConnLimit)
+
+	if err := readComment(db, d,
+		"SELECT shobj_description(oid, 'pg_database') FROM pg_catalog.pg_database WHERE datname = $1", dbId,
+	); err != nil {
+		return err
+	}
 	dbTemplate := d.Get(dbTemplateAttr).(string)
 	if dbTemplate == "" {
 		dbTemplate = "template0"
@@ -424,9 +435,35 @@ func resourcePostgreSQLDatabaseUpdate(db *DBConnection, d *schema.ResourceData) 
 		return err
 	}
 
+	if err := setDBComment(db, d); err != nil {
+		return err
+	}
+
 	// Empty values: ALTER DATABASE name RESET configuration_parameter;
 
 	return resourcePostgreSQLDatabaseReadImpl(db, d)
+}
+
+func setDBComment(db *DBConnection, d *schema.ResourceData) error {
+	if !d.HasChange(commentAttr) {
+		return nil
+	}
+
+	txn, err := startTransaction(db.client, "")
+	if err != nil {
+		return err
+	}
+	defer deferredRollback(txn)
+
+	dbName := d.Get(dbNameAttr).(string)
+	if err := setCommentAsOwner(txn, d, "DATABASE "+pq.QuoteIdentifier(dbName), d.Get(dbOwnerAttr).(string)); err != nil {
+		return err
+	}
+
+	if err := txn.Commit(); err != nil {
+		return fmt.Errorf("could not commit comment of database %s: %w", dbName, err)
+	}
+	return nil
 }
 
 func setDBName(db QueryAble, d *schema.ResourceData) error {

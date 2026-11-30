@@ -55,6 +55,7 @@ func resourcePostgreSQLRole() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("role"),
 			roleNameAttr: {
 				Type:        schema.TypeString,
 				Required:    true,
@@ -370,6 +371,10 @@ func resourcePostgreSQLRoleCreate(db *DBConnection, d *schema.ResourceData) erro
 		return err
 	}
 
+	if err = setComment(txn, d, "ROLE "+pq.QuoteIdentifier(d.Get(roleNameAttr).(string))); err != nil {
+		return err
+	}
+
 	if err = txn.Commit(); err != nil {
 		return fmt.Errorf("could not commit transaction: %w", err)
 	}
@@ -532,6 +537,12 @@ func resourcePostgreSQLRoleReadImpl(db *DBConnection, d *schema.ResourceData) er
 	d.Set(roleIdleInTransactionSessionTimeoutAttr, idleInTransactionSessionTimeout)
 
 	d.SetId(roleName)
+
+	if err := readComment(db, d,
+		"SELECT shobj_description(oid, 'pg_authid') FROM pg_catalog.pg_roles WHERE rolname = $1", roleName,
+	); err != nil {
+		return err
+	}
 
 	if _, ok := d.GetOk(rolePasswordAttr); ok {
 		password, err := readRolePassword(db, d, roleCanLogin)
@@ -746,6 +757,10 @@ func resourcePostgreSQLRoleUpdate(db *DBConnection, d *schema.ResourceData) erro
 	}
 
 	if err = setAssumeRole(txn, d); err != nil {
+		return err
+	}
+
+	if err = setComment(txn, d, "ROLE "+pq.QuoteIdentifier(d.Get(roleNameAttr).(string))); err != nil {
 		return err
 	}
 

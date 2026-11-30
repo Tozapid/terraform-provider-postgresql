@@ -34,6 +34,7 @@ func resourcePostgreSQLPublication() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("publication"),
 			pubNameAttr: {
 				Type:         schema.TypeString,
 				Required:     true,
@@ -125,6 +126,12 @@ func resourcePostgreSQLPublicationUpdate(db *DBConnection, d *schema.ResourceDat
 
 	if err := setPubName(txn, d); err != nil {
 		return fmt.Errorf("could not update publication name: %w", err)
+	}
+
+	if err := setCommentAsOwner(txn, d,
+		"PUBLICATION "+pq.QuoteIdentifier(d.Get(pubNameAttr).(string)), d.Get(pubOwnerAttr).(string),
+	); err != nil {
+		return err
 	}
 
 	if err = txn.Commit(); err != nil {
@@ -244,6 +251,10 @@ func resourcePostgreSQLPublicationCreate(db *DBConnection, d *schema.ResourceDat
 
 	if _, err := txn.Exec(sql); err != nil {
 		return fmt.Errorf("error creating Publication: %w", err)
+	}
+	// Before a change of owner: the current user owns the new publication.
+	if err := setComment(txn, d, "PUBLICATION "+pq.QuoteIdentifier(d.Get(pubNameAttr).(string))); err != nil {
+		return err
 	}
 	if err := setPubOwner(txn, d); err != nil {
 		return fmt.Errorf("could not set publication owner during creation: %w", err)
@@ -404,7 +415,9 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 	if sliceContainsStr(columns, "pubviaroot") {
 		d.Set(pubPublishViaPartitionRootAttr, pubviaroot)
 	}
-	return nil
+	return readComment(txn, d,
+		"SELECT obj_description(oid, 'pg_publication') FROM pg_catalog.pg_publication WHERE pubname = $1", PublicationName,
+	)
 }
 
 func resourcePostgreSQLPublicationDelete(db *DBConnection, d *schema.ResourceData) error {
