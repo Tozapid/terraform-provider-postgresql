@@ -277,7 +277,7 @@ func readDatabaseRolePrivileges(txn *sql.Tx, db *DBConnection, d *schema.Resourc
 	query := `
 SELECT array_agg(privilege_type)
 FROM (
-	SELECT (aclexplode(datacl)).* FROM pg_database WHERE datname=$1
+	SELECT (aclexplode(COALESCE(datacl, acldefault('d', datdba)))).* FROM pg_database WHERE datname=$1
 ) as privileges
 WHERE grantee = $2
 `
@@ -298,7 +298,7 @@ func readSchemaRolePrivileges(txn *sql.Tx, db *DBConnection, d *schema.ResourceD
 	query := `
 SELECT array_agg(privilege_type)
 FROM (
-	SELECT (aclexplode(nspacl)).* FROM pg_namespace WHERE nspname=$1
+	SELECT (aclexplode(COALESCE(nspacl, acldefault('n', nspowner)))).* FROM pg_namespace WHERE nspname=$1
 ) as privileges
 WHERE grantee = $2
 `
@@ -321,7 +321,7 @@ func readForeignDataWrapperRolePrivileges(txn *sql.Tx, db *DBConnection, d *sche
 	query := `
 SELECT pg_catalog.array_agg(privilege_type)
 FROM (
-	SELECT (pg_catalog.aclexplode(fdwacl)).* FROM pg_catalog.pg_foreign_data_wrapper WHERE fdwname=$1
+	SELECT (pg_catalog.aclexplode(COALESCE(fdwacl, pg_catalog.acldefault('F', fdwowner)))).* FROM pg_catalog.pg_foreign_data_wrapper WHERE fdwname=$1
 ) as privileges
 WHERE grantee = $2
 `
@@ -344,7 +344,7 @@ func readForeignServerRolePrivileges(txn *sql.Tx, db *DBConnection, d *schema.Re
 	query := `
 SELECT pg_catalog.array_agg(privilege_type)
 FROM (
-	SELECT (pg_catalog.aclexplode(srvacl)).* FROM pg_catalog.pg_foreign_server WHERE srvname=$1
+	SELECT (pg_catalog.aclexplode(COALESCE(srvacl, pg_catalog.acldefault('S', srvowner)))).* FROM pg_catalog.pg_foreign_server WHERE srvname=$1
 ) as privileges
 WHERE grantee = $2
 `
@@ -482,11 +482,13 @@ LEFT JOIN (
     select acls.*
     from (
              -- Only the ACLs of the schema: aclexplode over every function
-             -- of a large database made each refresh slow.
-             SELECT p.proname, p.pronamespace, (aclexplode(p.proacl)).*
+             -- of a large database made each refresh slow. A NULL ACL is
+             -- the default privileges (the owner's and PUBLIC's EXECUTE).
+             SELECT p.proname, p.pronamespace,
+                    (aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner)))).*
              FROM pg_proc p
              JOIN pg_namespace n ON n.oid = p.pronamespace
-             WHERE n.nspname = $2 AND p.proacl IS NOT NULL
+             WHERE n.nspname = $2
          ) acls
     WHERE grantee = $1
 ) privs
@@ -509,11 +511,15 @@ JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
 LEFT JOIN (
     SELECT acls.* FROM (
         -- Only the ACLs of the schema and kind: aclexplode over every
-        -- relation of a large database made each refresh slow.
-        SELECT c.relname, c.relnamespace, c.relkind, (aclexplode(c.relacl)).*
+        -- relation of a large database made each refresh slow. A NULL ACL
+        -- is the default privileges: all of them for the owner, e.g. the
+        -- tables an application creates itself (#627 upstream).
+        SELECT c.relname, c.relnamespace, c.relkind,
+               (aclexplode(COALESCE(c.relacl, acldefault(
+                   CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)))).*
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = $2 AND c.relkind = $3 AND c.relacl IS NOT NULL
+        WHERE n.nspname = $2 AND c.relkind = $3
     ) as acls
     WHERE grantee=$1
 ) privs
