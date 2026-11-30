@@ -543,7 +543,11 @@ func getTablesOwner(db QueryAble, schemaName string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error while looking for owners of tables in schema '%s': %w", schemaName, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			log.Printf("error closing rows: %v", err)
+		}
+	}()
 
 	var owners []string
 	for rows.Next() {

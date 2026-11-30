@@ -384,7 +384,11 @@ ORDER BY col_privs.attname
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			log.Printf("error closing rows: %v", err)
+		}
+	}()
 
 	for rows.Next() {
 		var objName string
