@@ -170,6 +170,9 @@ resource "postgresql_role" "app_user" {
 
 * `assume_role` - (Optional) Defines the role to switch to at login via [`SET ROLE`](https://www.postgresql.org/docs/current/sql-set-role.html).
 
+* `comment` - (Optional) The comment of the role (`COMMENT ON`). When it is not set, the comment is left
+  as it is, including one set outside of Terraform; an empty string removes it.
+
 ## Import Example
 
 `postgresql_role` supports importing resources.  Supposing the following

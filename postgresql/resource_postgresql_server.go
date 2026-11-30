@@ -32,6 +32,7 @@ func resourcePostgreSQLServer() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("foreign server"),
 			serverNameAttr: {
 				Type:        schema.TypeString,
 				Required:    true,
@@ -126,6 +127,11 @@ func resourcePostgreSQLServerCreate(db *DBConnection, d *schema.ResourceData) er
 		return err
 	}
 
+	// Before a change of owner: the current user owns the new server.
+	if err := setComment(txn, d, "SERVER "+pq.QuoteIdentifier(serverName)); err != nil {
+		return err
+	}
+
 	if v, ok := d.GetOk(serverOwnerAttr); ok {
 		currentUser, err := getCurrentUser(txn)
 		if err != nil {
@@ -199,7 +205,9 @@ func resourcePostgreSQLServerReadImpl(db *DBConnection, d *schema.ResourceData) 
 	d.Set(serverFDWAttr, serverFDW)
 	d.SetId(serverName)
 
-	return nil
+	return readComment(txn, d,
+		"SELECT obj_description(oid, 'pg_foreign_server') FROM pg_catalog.pg_foreign_server WHERE srvname = $1", serverName,
+	)
 }
 
 func resourcePostgreSQLServerDelete(db *DBConnection, d *schema.ResourceData) error {
@@ -260,6 +268,12 @@ func resourcePostgreSQLServerUpdate(db *DBConnection, d *schema.ResourceData) er
 	}
 
 	if err := setServerVersionOptionsIfChanged(txn, d); err != nil {
+		return err
+	}
+
+	if err := setCommentAsOwner(txn, d,
+		"SERVER "+pq.QuoteIdentifier(d.Get(serverNameAttr).(string)), d.Get(serverOwnerAttr).(string),
+	); err != nil {
 		return err
 	}
 

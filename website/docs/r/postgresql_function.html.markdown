@@ -64,6 +64,9 @@ resource "postgresql_function" "increment" {
 * `drop_cascade` - (Optional) True to automatically drop objects that depend on the function (such as
   operators or triggers), and in turn all objects that depend on those objects. Default is false.
 
+* `comment` - (Optional) The comment of the function (`COMMENT ON`). When it is not set, the comment is left
+  as it is, including one set outside of Terraform; an empty string removes it.
+
 ## Import
 
 It is possible to import a `postgresql_function` resource with the following

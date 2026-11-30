@@ -28,6 +28,8 @@ resource "postgresql_extension" "my_extension" {
 * `database` - (Optional) Which database to create the extension on. Defaults to provider database.
 * `drop_cascade` - (Optional) When true, will also drop all the objects that depend on the extension, and in turn all objects that depend on those objects. (Default: false)
 * `create_cascade` - (Optional) When true, will also create any extensions that this extension depends on that are not already installed. (Default: false)
+* `comment` - (Optional) The comment of the extension (`COMMENT ON`). When it is not set, the comment is left
+  as it is, including one set outside of Terraform; an empty string removes it.
 
 ## Import
 

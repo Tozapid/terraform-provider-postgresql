@@ -91,6 +91,9 @@ resource "postgresql_database" "my_db" {
   the database, you must be a direct or indirect member of the specified role, or
   the username in the provider must be superuser.
 
+* `comment` - (Optional) The comment of the database (`COMMENT ON`). When it is not set, the comment is left
+  as it is, including one set outside of Terraform; an empty string removes it.
+
 ## Import Example
 
 `postgresql_database` supports importing resources.  Supposing the following

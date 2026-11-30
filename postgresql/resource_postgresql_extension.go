@@ -33,6 +33,7 @@ func resourcePostgreSQLExtension() *schema.Resource {
 		},
 
 		Schema: map[string]*schema.Schema{
+			commentAttr: commentSchema("extension"),
 			extNameAttr: {
 				Type:     schema.TypeString,
 				Required: true,
@@ -107,6 +108,10 @@ func resourcePostgreSQLExtensionCreate(db *DBConnection, d *schema.ResourceData)
 
 	sql := b.String()
 	if _, err := txn.Exec(sql); err != nil {
+		return err
+	}
+
+	if err := setComment(txn, d, "EXTENSION "+pq.QuoteIdentifier(extName)); err != nil {
 		return err
 	}
 
@@ -201,7 +206,9 @@ func resourcePostgreSQLExtensionReadImpl(db *DBConnection, d *schema.ResourceDat
 	d.Set(extDatabaseAttr, database)
 	d.SetId(generateExtensionID(d, database))
 
-	return nil
+	return readComment(txn, d,
+		"SELECT obj_description(oid, 'pg_extension') FROM pg_catalog.pg_extension WHERE extname = $1", extName,
+	)
 }
 
 func resourcePostgreSQLExtensionDelete(db *DBConnection, d *schema.ResourceData) error {
@@ -262,6 +269,10 @@ func resourcePostgreSQLExtensionUpdate(db *DBConnection, d *schema.ResourceData)
 	}
 
 	if err := setExtVersion(txn, d); err != nil {
+		return err
+	}
+
+	if err := setComment(txn, d, "EXTENSION "+pq.QuoteIdentifier(d.Get(extNameAttr).(string))); err != nil {
 		return err
 	}
 
