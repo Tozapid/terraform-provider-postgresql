@@ -52,16 +52,22 @@ func TestAccPostgresqlSchema_Basic(t *testing.T) {
 				ResourceName:      "postgresql_schema.test1",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Flags of the configuration only, and policy (deprecated) is not read back.
+				ImportStateVerifyIgnore: []string{"drop_cascade", "if_not_exists", "policy"},
 			},
 			{
 				ResourceName:      "postgresql_schema.test2",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Flags of the configuration only, and policy (deprecated) is not read back.
+				ImportStateVerifyIgnore: []string{"drop_cascade", "if_not_exists", "policy"},
 			},
 			{
 				ResourceName:      "postgresql_schema.test3",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Flags of the configuration only, and policy (deprecated) is not read back.
+				ImportStateVerifyIgnore: []string{"drop_cascade", "if_not_exists", "policy"},
 			},
 		},
 	})

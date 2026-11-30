@@ -226,6 +226,13 @@ func TestAccPostgresqlSubscription_Basic(t *testing.T) {
 						"false"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_subscription.test_sub",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"create_slot"},
+			},
 		},
 	},
 	)

@@ -24,3 +24,9 @@ resource "postgresql_physical_replication_slot" "my_slot" {
 ## Argument Reference
 
 * `name` - (Required) The name of the replication slot.
+
+## Import
+
+A physical replication slot can be imported by its name, e.g.
+
+`terraform import postgresql_physical_replication_slot.my_slot my_slot`

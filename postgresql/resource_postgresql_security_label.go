@@ -110,6 +110,16 @@ func resourcePostgreSQLSecurityLabelReadImpl(db *DBConnection, d *schema.Resourc
 	objectName := d.Get(securityLabelObjectNameAttr).(string)
 	provider := d.Get(securityLabelProviderAttr).(string)
 
+	// When importing, only the ID "<label_provider>.<object_type>.<object_name>"
+	// is known; the object name is last as it may contain dots itself.
+	if objectType == "" && objectName == "" && provider == "" {
+		parts := strings.SplitN(d.Id(), ".", 3)
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+			return fmt.Errorf("security label ID %q has not the expected format 'label_provider.object_type.object_name'", d.Id())
+		}
+		provider, objectType, objectName = parts[0], parts[1], parts[2]
+	}
+
 	txn, err := startTransaction(db.client, "")
 	if err != nil {
 		return err

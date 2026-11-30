@@ -40,6 +40,8 @@ func TestAccPostgresqlExtension_Basic(t *testing.T) {
 				ResourceName:      "postgresql_extension.myextension",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"create_cascade", "drop_cascade"},
 			},
 		},
 	})

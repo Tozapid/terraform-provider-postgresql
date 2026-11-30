@@ -160,6 +160,10 @@ func resourcePostgreSQLServerRead(db *DBConnection, d *schema.ResourceData) erro
 
 func resourcePostgreSQLServerReadImpl(db *DBConnection, d *schema.ResourceData) error {
 	serverName := d.Get(serverNameAttr).(string)
+	// When importing, only the ID (the server name) is known.
+	if serverName == "" {
+		serverName = d.Id()
+	}
 	txn, err := startTransaction(db.client, "")
 	if err != nil {
 		return err

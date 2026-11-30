@@ -56,26 +56,36 @@ func TestAccPostgresqlServer_Basic(t *testing.T) {
 				ResourceName:      "postgresql_server.myserver_file",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 			{
 				ResourceName:      "postgresql_server.myserver_postgres",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 			{
 				ResourceName:      "postgresql_server.myserver_with_owner",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 			{
 				ResourceName:      "postgresql_server.myserver_with_type",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 			{
 				ResourceName:      "postgresql_server.myserver_with_version",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 		},
 	})

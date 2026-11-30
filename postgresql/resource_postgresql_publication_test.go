@@ -564,6 +564,8 @@ resource "postgresql_publication" "test" {
 				ResourceName:      "postgresql_publication.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 		},
 	})

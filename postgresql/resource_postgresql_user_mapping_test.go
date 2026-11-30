@@ -36,6 +36,16 @@ func TestAccPostgresqlUserMapping_Basic(t *testing.T) {
 						"postgresql_user_mapping.special_chars", "options.password", "pass=$*'"),
 				),
 			},
+			{
+				ResourceName:      "postgresql_user_mapping.remote",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "postgresql_user_mapping.special_chars",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

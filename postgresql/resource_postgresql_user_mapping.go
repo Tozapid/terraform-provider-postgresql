@@ -105,6 +105,16 @@ func resourcePostgreSQLUserMappingReadImpl(db *DBConnection, d *schema.ResourceD
 	username := d.Get(userMappingUserNameAttr).(string)
 	serverName := d.Get(userMappingServerNameAttr).(string)
 
+	// When importing, only the ID "<user_name>.<server_name>" is known. It is
+	// split at its last dot: a role name may contain dots (e.g. an email).
+	if username == "" && serverName == "" {
+		sep := strings.LastIndex(d.Id(), ".")
+		if sep <= 0 || sep == len(d.Id())-1 {
+			return fmt.Errorf("user mapping ID %q has not the expected format 'user_name.server_name'", d.Id())
+		}
+		username, serverName = d.Id()[:sep], d.Id()[sep+1:]
+	}
+
 	txn, err := startTransaction(db.client, "")
 	if err != nil {
 		return err

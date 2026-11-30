@@ -47,6 +47,8 @@ resource "postgresql_function" "basic_function" {
 				ResourceName:      "postgresql_function.basic_function",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Only in the configuration, PostgreSQL does not keep it.
+				ImportStateVerifyIgnore: []string{"drop_cascade"},
 			},
 		},
 	})
