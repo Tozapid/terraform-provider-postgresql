@@ -11,7 +11,6 @@ description: |-
 The ``postgresql_extension`` resource creates and manages an extension on a PostgreSQL
 server.
 
-
 ## Usage
 
 ```hcl

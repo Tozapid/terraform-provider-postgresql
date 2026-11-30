@@ -63,6 +63,6 @@ Changing `name`, `database`, `on`, `function`, `function_schema` or `filter` mak
 
 `<database>.<name>`:
 
-```
+```shell
 $ terraform import postgresql_event_trigger.deny_drop app.deny_drop
 ```

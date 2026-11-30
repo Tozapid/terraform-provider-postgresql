@@ -1,0 +1,14 @@
+# markdownlint-cli2 configuration: https://github.com/DavidAnson/markdownlint-cli2
+# Run locally: docker run --rm -v "$PWD:/workdir" davidanson/markdownlint-cli2:v0.18.1
+globs:
+  - "**/*.md"
+  - "website/**/*.markdown"
+ignores:
+  - ".git/**"
+  - "vendor/**"
+config:
+  default: true
+  # Documentation pages keep long lines: one sentence or table row per line.
+  MD013: false
+  # Shell examples show the prompt ($) without output.
+  MD014: false

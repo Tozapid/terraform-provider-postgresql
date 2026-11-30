@@ -202,7 +202,7 @@ resource "postgresql_role" "replication_role" {
 It is possible to import a `postgresql_role` resource with the following
 command:
 
-```
+```shell
 $ terraform import postgresql_role.replication_role replication_name
 ```
 

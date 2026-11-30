@@ -12,7 +12,6 @@ The ``postgresql_schema`` resource creates and manages [schema
 objects](https://www.postgresql.org/docs/current/static/ddl-schemas.html) within
 a PostgreSQL database.
 
-
 ## Usage
 
 ```hcl
@@ -99,7 +98,7 @@ resource "postgresql_schema" "schema_foo" {
 It is possible to import a `postgresql_schema` resource with the following
 command:
 
-```
+```shell
 $ terraform import postgresql_schema.schema_foo my_database.my_schema
 ```
 

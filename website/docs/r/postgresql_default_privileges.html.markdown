@@ -35,10 +35,9 @@ resource "postgresql_default_privileges" "read_only_tables" {
 * `object_type` - (Required) The PostgreSQL object type to set the default privileges on (one of: table, sequence, function, routine, type, schema).
 * `privileges` - (Required) List of privileges (e.g., SELECT, INSERT, UPDATE, DELETE) to grant on new objects created by the owner. An empty list could be provided to revoke all default privileges for this role.
 
-
 ## Examples
 
-### Grant default privileges for tables to "current_role" role:
+### Grant default privileges for tables to "current_role" role
 
 ```hcl
 resource "postgresql_default_privileges" "grant_table_privileges" {
@@ -50,9 +49,10 @@ resource "postgresql_default_privileges" "grant_table_privileges" {
   privileges  = ["SELECT", "INSERT", "UPDATE"]
 }
 ```
+
 Whenever the `owner_role` creates a new table in the `public` schema, the `current_role` is automatically granted SELECT, INSERT, and UPDATE privileges on that table.
 
-### Revoke default privileges for functions for "public" role:
+### Revoke default privileges for functions for "public" role
 
 ```hcl
 resource "postgresql_default_privileges" "revoke_public" {

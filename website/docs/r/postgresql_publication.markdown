@@ -40,6 +40,6 @@ resource "postgresql_publication" "publication" {
 
 Publication can be imported using this format:
 
-```
+```shell
 $ terraform import postgresql_publication.publication {{database_name}}.{{publication_name}}
 ```

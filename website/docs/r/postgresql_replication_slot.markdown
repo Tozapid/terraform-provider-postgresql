@@ -11,7 +11,6 @@ Creates and manages a replication slot on a PostgreSQL server.
 The ``postgresql_replication_slot`` resource creates and manages a replication slot on a PostgreSQL
 server.
 
-
 ## Usage
 
 ```hcl

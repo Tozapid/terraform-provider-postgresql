@@ -33,6 +33,6 @@ resource "postgresql_database_setting" "timezone" {
 
 `<database>|<name>`:
 
-```
+```shell
 $ terraform import postgresql_database_setting.timezone 'app|timezone'
 ```

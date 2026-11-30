@@ -6,38 +6,57 @@ Terraform Provider for PostgreSQL
 
 This provider allows to manage with Terraform [Postgresql](https://www.postgresql.org/) objects like databases, extensions, roles, etc.
 
-It's published on the [Terraform registry](https://registry.terraform.io/providers/cyrilgdn/postgresql/latest/docs).
-It replaces https://github.com/hashicorp/terraform-provider-postgresql since Hashicorp stopped hosting community providers in favor of the Terraform registry.
+It's published on the [Terraform registry](https://registry.terraform.io/providers/tozapid/postgresql/latest) as `tozapid/postgresql`.
 
-- Documentation: https://registry.terraform.io/providers/cyrilgdn/postgresql/latest/docs
+- Documentation: <https://registry.terraform.io/providers/tozapid/postgresql/latest/docs>
+- Releases: <https://github.com/Tozapid/terraform-provider-postgresql/releases>
+- Issues: <https://github.com/Tozapid/terraform-provider-postgresql/issues>
 
 Requirements
 ------------
 
--	[Terraform](https://www.terraform.io/downloads.html) 0.12.x
--	[Go](https://golang.org/doc/install) 1.16 (to build the provider plugin)
+- [Terraform](https://www.terraform.io/downloads.html) 0.12.x
+- [Go](https://golang.org/doc/install) 1.16 (to build the provider plugin)
 
 Building The Provider
 ---------------------
 
-Clone repository to: `$GOPATH/src/github.com/cyrilgdn/terraform-provider-postgresql`
+Clone repository to: `$GOPATH/src/github.com/Tozapid/terraform-provider-postgresql`
 
 ```sh
-$ mkdir -p $GOPATH/src/github.com/cyrilgdn; cd $GOPATH/src/github.com/cyrilgdn
-$ git clone git@github.com:cyrilgdn/terraform-provider-postgresql
+$ mkdir -p $GOPATH/src/github.com/Tozapid; cd $GOPATH/src/github.com/Tozapid
+$ git clone git@github.com:Tozapid/terraform-provider-postgresql
 ```
 
 Enter the provider directory and build the provider
 
 ```sh
-$ cd $GOPATH/src/github.com/cyrilgdn/terraform-provider-postgresql
+$ cd $GOPATH/src/github.com/Tozapid/terraform-provider-postgresql
 $ make build
 ```
 
 Using the provider
 ----------------------
 
-Usage examples can be found in the Terraform [provider documentation](https://www.terraform.io/docs/providers/postgresql/index.html)
+```hcl
+terraform {
+  required_providers {
+    postgresql = {
+      source  = "tozapid/postgresql"
+      version = "~> 1.28"
+    }
+  }
+}
+```
+
+Usage examples can be found in the [provider documentation](https://registry.terraform.io/providers/tozapid/postgresql/latest/docs).
+
+To switch an existing configuration from `cyrilgdn/postgresql`, change `source` as above, then:
+
+```sh
+$ terraform init -upgrade
+$ terraform state replace-provider registry.terraform.io/cyrilgdn/postgresql registry.terraform.io/tozapid/postgresql
+```
 
 Developing the Provider
 ---------------------------
@@ -61,7 +80,8 @@ $ make test
 
 In order to run the full suite of Acceptance tests, run `make testacc`.
 
-*Note:* 
+*Note:*
+
 - Acceptance tests create real resources, and often cost money to run.
 
 ```sh
@@ -69,6 +89,7 @@ $ make testacc
 ```
 
 In order to manually run some Acceptance test locally, run the following commands:
+
 ```sh
 # spins up a local docker postgres container
 make testacc_setup 

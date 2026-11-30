@@ -10,7 +10,6 @@ description: |-
 
 The ``postgresql_server`` resource creates and manages a foreign server on a PostgreSQL server.
 
-
 ## Usage
 
 ```hcl
