@@ -155,6 +155,11 @@ resource "postgresql_role" "app_user" {
   will have to be manually terminated.  This value corresponds to a PostgreSQL
   datetime. If omitted or the magic value `NULL` is used, `valid_until` will be
   set to `infinity`.  Default is `NULL`, therefore `infinity`.
+  Any spelling PostgreSQL accepts works, e.g.
+  `2027-01-31T00:00:00Z` (RFC 3339, as `timeadd()` returns) or `2027-01-31`
+  (in the server's time zone). Only password authentication checks it: a role
+  logging in another way (e.g. AWS RDS IAM, certificates, GSSAPI) is not
+  stopped by it; set `login = false` for that.
 
 * `skip_drop_role` - (Optional) When a PostgreSQL ROLE exists in multiple
   databases and the ROLE is dropped, the
