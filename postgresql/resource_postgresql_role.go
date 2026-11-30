@@ -11,6 +11,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -118,10 +119,11 @@ func resourcePostgreSQLRole() *schema.Resource {
 				Description: "Control whether the password is stored encrypted in the system catalogs",
 			},
 			roleValidUntilAttr: {
-				Type:        schema.TypeString,
-				Optional:    true,
-				Default:     "infinity",
-				Description: "Sets a date and time after which the role's password is no longer valid",
+				Type:             schema.TypeString,
+				Optional:         true,
+				Default:          "infinity",
+				DiffSuppressFunc: suppressSameValidUntil,
+				Description:      "Sets a date and time after which the role's password is no longer valid",
 			},
 			roleConnLimitAttr: {
 				Type:         schema.TypeInt,
@@ -544,7 +546,7 @@ func resourcePostgreSQLRoleReadImpl(db *DBConnection, d *schema.ResourceData) er
 	d.Set(roleSkipDropRoleAttr, d.Get(roleSkipDropRoleAttr).(bool))
 	d.Set(roleSkipReassignOwnedAttr, d.Get(roleSkipReassignOwnedAttr).(bool))
 	d.Set(roleSuperuserAttr, roleSuperuser)
-	d.Set(roleValidUntilAttr, roleValidUntil)
+	d.Set(roleValidUntilAttr, keepValidUntilSpelling(db, d.Get(roleValidUntilAttr).(string), roleValidUntil))
 	d.Set(roleReplicationAttr, roleReplication)
 	d.Set(roleBypassRLSAttr, roleBypassRLS)
 	d.Set(roleRolesAttr, pgArrayToSet(roleRoles))
@@ -1018,6 +1020,56 @@ func setRoleSuperuser(txn *sql.Tx, d *schema.ResourceData) error {
 	}
 
 	return nil
+}
+
+// validUntilLayouts are the spellings of an instant with an explicit offset:
+// RFC 3339 and PostgreSQL's timestamptz output.
+var validUntilLayouts = []string{
+	time.RFC3339Nano,
+	"2006-01-02 15:04:05.999999999Z07",
+	"2006-01-02 15:04:05.999999999Z07:00",
+}
+
+func parseValidUntil(value string) (time.Time, bool) {
+	for _, layout := range validUntilLayouts {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// suppressSameValidUntil hides a diff between two spellings of the same
+// instant, e.g. 2027-01-31T00:00:00Z and 2027-01-31 03:00:00+03.
+func suppressSameValidUntil(_, old, new string, _ *schema.ResourceData) bool {
+	if strings.EqualFold(old, new) {
+		return true
+	}
+	oldTime, ok := parseValidUntil(old)
+	if !ok {
+		return false
+	}
+	newTime, ok := parseValidUntil(new)
+	return ok && oldTime.Equal(newTime)
+}
+
+// keepValidUntilSpelling returns the configured valid_until when PostgreSQL
+// reads it as the same instant as rolvaliduntil (the configuration may be a
+// date or RFC 3339, PostgreSQL prints its own format), else rolvaliduntil.
+// PostgreSQL parses it: a value without an offset is in the session time zone.
+func keepValidUntilSpelling(db *DBConnection, configured, current string) string {
+	if configured == "" || configured == current {
+		return current
+	}
+	var same bool
+	if err := db.QueryRow("SELECT $1::timestamptz = $2::timestamptz", configured, current).Scan(&same); err != nil {
+		log.Printf("[DEBUG] could not compare valid_until %q with %q: %v", configured, current, err)
+		return current
+	}
+	if same {
+		return configured
+	}
+	return current
 }
 
 func setRoleValidUntil(txn *sql.Tx, d *schema.ResourceData) error {
