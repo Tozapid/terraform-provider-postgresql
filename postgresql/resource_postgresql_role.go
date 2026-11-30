@@ -299,6 +299,12 @@ func resourcePostgreSQLRoleCreate(db *DBConnection, d *schema.ResourceData) erro
 			} else {
 				if d.Get(roleEncryptedPassAttr).(bool) {
 					createOpts = append(createOpts, "ENCRYPTED")
+					// The server's hash, not the password: see passwordForSQL.
+					hashed, err := passwordForSQL(txn, val)
+					if err != nil {
+						return err
+					}
+					val = hashed
 				} else {
 					createOpts = append(createOpts, "UNENCRYPTED")
 				}
@@ -829,6 +835,12 @@ func setRolePassword(txn *sql.Tx, d *schema.ResourceData) error {
 	} else {
 		// Nothing to set
 		return nil
+	}
+
+	// The server's hash, not the password: see passwordForSQL.
+	password, err := passwordForSQL(txn, password)
+	if err != nil {
+		return err
 	}
 
 	sql := fmt.Sprintf("ALTER ROLE %s PASSWORD '%s'", pq.QuoteIdentifier(roleName), pqQuoteLiteral(password))

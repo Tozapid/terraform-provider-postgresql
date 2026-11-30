@@ -381,7 +381,7 @@ func (c *Client) connectWithRetry(ctx context.Context, postgresDriverName, dsn s
 		return retry.RetryableError(err)
 	})
 	if retryError != nil {
-		errString := strings.Replace(retryError.Error(), c.config.Password, "XXXX", 2)
+		errString := maskPassword(retryError.Error(), c.config.Password)
 		return nil, fmt.Errorf("error connecting to PostgreSQL server %s (scheme: %s): %s", c.config.Host, c.config.Scheme, errString)
 	}
 
@@ -448,4 +448,21 @@ func openImpersonatedGCPDBConnection(ctx context.Context, dsn string, targetServ
 		return nil, fmt.Errorf("error parsing connection string: %w", err)
 	}
 	return opener.OpenPostgresURL(ctx, dbURL)
+}
+
+// maskPassword hides password in an error message. The connection string holds
+// it URL-escaped (url.PathEscape), and drivers may print it escaped another way,
+// so every form is masked, wherever and however often it appears
+// (cyrilgdn/terraform-provider-postgresql#428).
+func maskPassword(message, password string) string {
+	if password == "" {
+		return message
+	}
+	forms := []string{password, url.PathEscape(password), url.QueryEscape(password), url.UserPassword("", password).String()[1:]}
+	for _, form := range forms {
+		if form != "" {
+			message = strings.ReplaceAll(message, form, "XXXX")
+		}
+	}
+	return message
 }
