@@ -1021,7 +1021,7 @@ func revokeRoles(txn *sql.Tx, d *schema.ResourceData) error {
 		query = fmt.Sprintf("REVOKE %s FROM %s", pq.QuoteIdentifier(grantedRole), pq.QuoteIdentifier(role))
 
 		if _, err := txn.Exec(query); err != nil {
-			return fmt.Errorf("could not revoke role %s from %s: %w", string(grantedRole), role, err)
+			return fmt.Errorf("could not revoke role %s from %s: %w", grantedRole, role, err)
 		}
 	}
 

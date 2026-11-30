@@ -384,6 +384,7 @@ ORDER BY col_privs.attname
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 
 	for rows.Next() {
 		var objName string
@@ -414,6 +415,9 @@ ORDER BY col_privs.attname
 			d.Set("privileges", privilegesSet)
 			break
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
 	}
 
 	if missingColumns.Len() > 0 {

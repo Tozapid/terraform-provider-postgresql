@@ -543,6 +543,7 @@ func getTablesOwner(db QueryAble, schemaName string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error while looking for owners of tables in schema '%s': %w", schemaName, err)
 	}
+	defer rows.Close()
 
 	var owners []string
 	for rows.Next() {
@@ -551,6 +552,9 @@ func getTablesOwner(db QueryAble, schemaName string) ([]string, error) {
 			return nil, fmt.Errorf("could not scan tables owner: %w", err)
 		}
 		owners = append(owners, owner)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("could not read tables owners: %w", err)
 	}
 
 	return owners, nil
