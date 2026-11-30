@@ -42,6 +42,10 @@ const (
 	featureForceDropDatabase
 	featurePid
 	featurePublishViaRoot
+	featurePublicationSchemas
+	featureEventTrigger
+	featureEventTriggerLogin
+	featureExecuteFunction
 	featurePubTruncate
 	featurePublication
 	featurePubWithoutTruncate
@@ -105,6 +109,14 @@ var (
 
 		// attribute publish_via_partition_root for partition is supported
 		featurePublishViaRoot: semver.MustParseRange(">=13.0.0"),
+
+		// FOR TABLES IN SCHEMA in publications
+		featurePublicationSchemas: semver.MustParseRange(">=15.0.0"),
+
+		featureEventTrigger:      semver.MustParseRange(">=9.3.0"),
+		featureEventTriggerLogin: semver.MustParseRange(">=17.0.0"),
+		// CREATE TRIGGER ... EXECUTE FUNCTION (EXECUTE PROCEDURE before)
+		featureExecuteFunction: semver.MustParseRange(">=11.0.0"),
 
 		// attribute pubtruncate for publications is supported
 		featurePubTruncate: semver.MustParseRange(">=11.0.0"),
@@ -174,12 +186,14 @@ type ClientCertificateConfig struct {
 
 // Config - provider config
 type Config struct {
-	Scheme                          string
-	Host                            string
-	Port                            int
-	Username                        string
-	Password                        string
-	DatabaseUsername                string
+	Scheme           string
+	Host             string
+	Port             int
+	Username         string
+	Password         string
+	DatabaseUsername string
+	// Role the connections act as (SET ROLE), e.g. a NOLOGIN group role.
+	Role                            string
 	Superuser                       bool
 	SSLMode                         string
 	ApplicationName                 string
@@ -249,6 +263,12 @@ func (c *Config) connParams() []string {
 		params["sslrootcert"] = c.SSLRootCertPath
 	}
 
+	// Every connection of the pool acts as the role from its start, as
+	// SET ROLE would (cyrilgdn/terraform-provider-postgresql#604).
+	if c.Role != "" {
+		params["options"] = "-c role=" + escapeConnOption(c.Role)
+	}
+
 	paramsArray := []string{}
 	for key, value := range params {
 		paramsArray = append(paramsArray, fmt.Sprintf("%s=%s", key, url.QueryEscape(value)))
@@ -280,6 +300,10 @@ func (c *Config) connStr(database string) string {
 }
 
 func (c *Config) getDatabaseUsername() string {
+	// With a role set, it is the current user of every statement.
+	if c.Role != "" {
+		return c.Role
+	}
 	if c.DatabaseUsername != "" {
 		return c.DatabaseUsername
 	}
@@ -465,4 +489,10 @@ func maskPassword(message, password string) string {
 		}
 	}
 	return message
+}
+
+// escapeConnOption escapes a value of the libpq "options" parameter, where
+// spaces separate the options.
+func escapeConnOption(value string) string {
+	return strings.NewReplacer(`\`, `\\`, " ", `\ `).Replace(value)
 }

@@ -481,7 +481,12 @@ JOIN pg_namespace ON pg_namespace.oid = pg_proc.pronamespace
 LEFT JOIN (
     select acls.*
     from (
-             SELECT proname, pronamespace, (aclexplode(proacl)).* FROM pg_proc
+             -- Only the ACLs of the schema: aclexplode over every function
+             -- of a large database made each refresh slow.
+             SELECT p.proname, p.pronamespace, (aclexplode(p.proacl)).*
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = $2 AND p.proacl IS NOT NULL
          ) acls
     WHERE grantee = $1
 ) privs
@@ -503,7 +508,12 @@ FROM pg_class
 JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
 LEFT JOIN (
     SELECT acls.* FROM (
-        SELECT relname, relnamespace, relkind, (aclexplode(relacl)).* FROM pg_class c
+        -- Only the ACLs of the schema and kind: aclexplode over every
+        -- relation of a large database made each refresh slow.
+        SELECT c.relname, c.relnamespace, c.relkind, (aclexplode(c.relacl)).*
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $2 AND c.relkind = $3 AND c.relacl IS NOT NULL
     ) as acls
     WHERE grantee=$1
 ) privs

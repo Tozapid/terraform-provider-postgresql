@@ -132,6 +132,13 @@ func Provider() *schema.Provider {
 				Description: "Database username associated to the connected user (for user name maps)",
 			},
 
+			"role": {
+				Type:     schema.TypeString,
+				Optional: true,
+				Description: "Role every operation is made as (SET ROLE), e.g. a NOLOGIN group role the user is a member of: " +
+					"objects are then owned by this role.",
+			},
+
 			"superuser": {
 				Type:        schema.TypeBool,
 				Optional:    true,
@@ -242,12 +249,19 @@ func Provider() *schema.Provider {
 			"postgresql_server":                    resourcePostgreSQLServer(),
 			"postgresql_user_mapping":              resourcePostgreSQLUserMapping(),
 			"postgresql_security_label":            resourcePostgreSQLSecurityLabel(),
+			"postgresql_role_setting":              resourcePostgreSQLRoleSetting(),
+			"postgresql_database_setting":          resourcePostgreSQLDatabaseSetting(),
+			"postgresql_event_trigger":             resourcePostgreSQLEventTrigger(),
 		},
 
 		DataSourcesMap: map[string]*schema.Resource{
 			"postgresql_schemas":   dataSourcePostgreSQLDatabaseSchemas(),
 			"postgresql_tables":    dataSourcePostgreSQLDatabaseTables(),
 			"postgresql_sequences": dataSourcePostgreSQLDatabaseSequences(),
+			"postgresql_role":      dataSourcePostgreSQLRole(),
+			"postgresql_roles":     dataSourcePostgreSQLRoles(),
+			"postgresql_databases": dataSourcePostgreSQLDatabases(),
+			"postgresql_views":     dataSourcePostgreSQLViews(),
 		},
 
 		ConfigureFunc: providerConfigure,
@@ -403,6 +417,7 @@ func providerConfigure(d *schema.ResourceData) (any, error) {
 		Username:                        username,
 		Password:                        password,
 		DatabaseUsername:                d.Get("database_username").(string),
+		Role:                            d.Get("role").(string),
 		Superuser:                       d.Get("superuser").(bool),
 		SSLMode:                         sslMode,
 		ApplicationName:                 "Terraform provider",

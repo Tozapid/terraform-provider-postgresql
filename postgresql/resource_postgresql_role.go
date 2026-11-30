@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 
@@ -605,9 +606,9 @@ func readIdleInTransactionSessionTimeout(roleConfig pq.ByteaArray) (int, error) 
 		config := string(v)
 		if strings.HasPrefix(config, roleIdleInTransactionSessionTimeoutAttr) {
 			var result = strings.Split(strings.TrimPrefix(config, roleIdleInTransactionSessionTimeoutAttr+"="), ", ")
-			res, err := strconv.Atoi(result[0])
+			res, err := parsePgMilliseconds(result[0])
 			if err != nil {
-				return -1, fmt.Errorf("error reading statement_timeout: %w", err)
+				return -1, fmt.Errorf("error reading %s: %w", strings.SplitN(config, "=", 2)[0], err)
 			}
 			return res, nil
 		}
@@ -622,9 +623,9 @@ func readStatementTimeout(roleConfig pq.ByteaArray) (int, error) {
 		config := string(v)
 		if strings.HasPrefix(config, roleStatementTimeoutAttr) {
 			var result = strings.Split(strings.TrimPrefix(config, roleStatementTimeoutAttr+"="), ", ")
-			res, err := strconv.Atoi(result[0])
+			res, err := parsePgMilliseconds(result[0])
 			if err != nil {
-				return -1, fmt.Errorf("error reading statement_timeout: %w", err)
+				return -1, fmt.Errorf("error reading %s: %w", strings.SplitN(config, "=", 2)[0], err)
 			}
 			return res, nil
 		}
@@ -1302,4 +1303,37 @@ func reassignAndDropOwned(db *DBConnection, role, database string) error {
 		return fmt.Errorf("could not commit the cleanup of role %s in database %s: %w", role, database, err)
 	}
 	return nil
+}
+
+// pgTimeUnits are the units of time parameters, in milliseconds.
+var pgTimeUnits = map[string]float64{
+	"us": 0.001, "ms": 1, "s": 1000, "min": 60 * 1000, "h": 60 * 60 * 1000, "d": 24 * 60 * 60 * 1000,
+}
+
+// parsePgMilliseconds reads a time parameter in milliseconds, its base unit.
+// Set outside of the provider it may carry a unit (ALTER ROLE ... SET
+// statement_timeout = '30s' keeps "30s"), which strconv.Atoi refused.
+func parsePgMilliseconds(value string) (int, error) {
+	value = strings.Trim(strings.TrimSpace(value), "'")
+	i := strings.IndexFunc(value, func(r rune) bool {
+		return (r < '0' || r > '9') && r != '.' && r != '-' && r != '+'
+	})
+	number, unit := value, ""
+	if i >= 0 {
+		number, unit = value[:i], strings.TrimSpace(value[i:])
+	}
+
+	n, err := strconv.ParseFloat(number, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid time %q: %w", value, err)
+	}
+	factor := 1.0
+	if unit != "" {
+		f, ok := pgTimeUnits[unit]
+		if !ok {
+			return 0, fmt.Errorf("invalid time %q: unknown unit %q", value, unit)
+		}
+		factor = f
+	}
+	return int(math.Round(n * factor)), nil
 }
