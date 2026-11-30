@@ -1,6 +1,7 @@
 package postgresql
 
 import (
+	"context"
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
@@ -53,6 +54,7 @@ func resourcePostgreSQLRole() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: customizeDiffRoleRoles,
 
 		Schema: map[string]*schema.Schema{
 			commentAttr: commentSchema("role"),
@@ -90,12 +92,16 @@ func resourcePostgreSQLRole() *schema.Resource {
 				Deprecated: fmt.Sprintf("Rename PostgreSQL role resource attribute %q to %q", roleDepEncryptedAttr, roleEncryptedPassAttr),
 			},
 			roleRolesAttr: {
-				Type:        schema.TypeSet,
+				Type: schema.TypeSet,
+				// Computed: when the attribute is not set, the memberships
+				// are not managed here (e.g. they come from
+				// postgresql_grant_role) and are left as they are.
 				Optional:    true,
+				Computed:    true,
 				Elem:        &schema.Schema{Type: schema.TypeString},
 				Set:         schema.HashString,
 				MinItems:    0,
-				Description: "Role(s) to grant to this new role",
+				Description: "Role(s) to grant to this new role. Left as they are when not set; an empty list revokes them all.",
 			},
 			roleSearchPathAttr: {
 				Type:        schema.TypeList,
@@ -656,7 +662,10 @@ func readRolePassword(db *DBConnection, d *schema.ResourceData, roleCanLogin boo
 		return "", fmt.Errorf("error reading role: %w", err)
 	}
 	// If the password isn't already in md5 format, but hashing the input
-	// matches the password in the database for the user, they are the same
+	// matches the password in the database for the user, they are the same.
+	// MD5 is not used to protect the password here: it rebuilds the legacy
+	// "md5" + md5(password + role name) format PostgreSQL stored, only to
+	// compare it with pg_shadow. Nothing is stored or sent with it.
 	if statePassword != "" && !strings.HasPrefix(statePassword, "md5") && !strings.HasPrefix(statePassword, "SCRAM-SHA-256") {
 		if strings.HasPrefix(rolePassword, "md5") {
 			hasher := md5.New()
@@ -736,12 +745,14 @@ func resourcePostgreSQLRoleUpdate(db *DBConnection, d *schema.ResourceData) erro
 	}
 
 	// applying roles: let's revoke all / grant the right ones
-	if err = revokeRoles(txn, d); err != nil {
-		return err
-	}
+	if d.HasChange(roleRolesAttr) {
+		if err = revokeRoles(txn, d); err != nil {
+			return err
+		}
 
-	if err = grantRoles(txn, d); err != nil {
-		return err
+		if err = grantRoles(txn, d); err != nil {
+			return err
+		}
 	}
 
 	if err = alterSearchPath(txn, d); err != nil {
@@ -1169,4 +1180,25 @@ func getWO(d *schema.ResourceData, attribute string) (string, bool) {
 		return "", false
 	}
 	return raw.AsString(), true // return the value
+}
+
+// customizeDiffRoleRoles makes an explicit `roles = []` revoke every
+// membership: roles is Computed (so that memberships granted elsewhere, e.g. by
+// postgresql_grant_role, are left alone when the attribute is not set), and
+// for a Computed attribute an empty set in the configuration would otherwise
+// keep the memberships of the state.
+func customizeDiffRoleRoles(_ context.Context, d *schema.ResourceDiff, _ any) error {
+	config := d.GetRawConfig()
+	if config.IsNull() || !config.IsKnown() || !config.Type().IsObjectType() ||
+		!config.Type().HasAttribute(roleRolesAttr) {
+		return nil
+	}
+	roles := config.GetAttr(roleRolesAttr)
+	if roles.IsNull() || !roles.IsKnown() || roles.LengthInt() != 0 {
+		return nil
+	}
+	if old, _ := d.GetChange(roleRolesAttr); old.(*schema.Set).Len() == 0 {
+		return nil
+	}
+	return d.SetNew(roleRolesAttr, []any{})
 }

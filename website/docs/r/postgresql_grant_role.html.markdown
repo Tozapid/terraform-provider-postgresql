@@ -24,20 +24,17 @@ resource "postgresql_grant_role" "grant_root" {
 }
 ```
 
-~> **Note:** If you use `postgresql_grant_role` for a role that you also manage with a `postgresql_role` resource, you need to ignore the changes of the `roles` attribute in the `postgresql_role` resource or they will fight over what your role grants should be. e.g.:
+~> **Note:** A `postgresql_role` without the `roles` attribute leaves the memberships of its role alone, so
+`postgresql_grant_role` can manage them without `lifecycle { ignore_changes = [roles] }` (which is still harmless).
+Do not set `roles` on a role whose memberships `postgresql_grant_role` manages: both would fight over them.
+
 ```hcl
 resource "postgresql_role" "bob" {
   name = "bob"
-
-  lifecycle {
-    ignore_changes = [
-      roles,
-    ]
-  }
 }
 
 resource "postgresql_grant_role" "bob_admin" {
-  role       = "bob"
+  role       = postgresql_role.bob.name
   grant_role = "admin"
 }
 ```
@@ -47,3 +44,13 @@ resource "postgresql_grant_role" "bob_admin" {
 * `role` - (Required) The name of the role that is granted a new membership.
 * `grant_role` - (Required) The name of the role that is added to `role`.
 * `with_admin_option` - (Optional) Giving ability to grant membership to others or not for `role`. (Default: false)
+
+## Import
+
+A role membership can be imported by the ID it has in the state, `<role>_<grant_role>_<with_admin_option>`, or
+by `<role>_<grant_role>`; `with_admin_option` is read from the database, e.g.
+
+`terraform import postgresql_grant_role.bob_admin bob_admin`
+
+Role names may contain underscores themselves: the import looks up which split of the ID is an existing membership,
+and fails if several are.

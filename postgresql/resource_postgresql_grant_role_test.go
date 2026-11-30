@@ -103,7 +103,8 @@ func TestAccPostgresqlGrantRole(t *testing.T) {
 
 	_, roleName := getTestDBNames(dbSuffix)
 
-	grantedRoleName := "foo"
+	// Both names contain underscores, like the separator of the ID.
+	grantedRoleName := "tf_tests_granted_role"
 
 	testAccPostgresqlGrantRoleResources := fmt.Sprintf(`
 	resource postgresql_role "grant" {
@@ -134,6 +135,19 @@ func TestAccPostgresqlGrantRole(t *testing.T) {
 						"postgresql_grant_role.grant_role", "with_admin_option", strconv.FormatBool(true)),
 					checkGrantRole(t, dsn, roleName, grantedRoleName, true),
 				),
+			},
+			{
+				// By the ID of the state: <role>_<grant_role>_<with_admin_option>.
+				ResourceName:      "postgresql_grant_role.grant_role",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				// Without with_admin_option, which is read from the database.
+				ResourceName:      "postgresql_grant_role.grant_role",
+				ImportState:       true,
+				ImportStateId:     roleName + "_" + grantedRoleName,
+				ImportStateVerify: true,
 			},
 		},
 	})

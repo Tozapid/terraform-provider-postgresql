@@ -151,6 +151,10 @@ func resourcePostgreSQLDefaultPrivilegesCreate(db *DBConnection, d *schema.Resou
 	}
 	defer deferredRollback(txn)
 
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
+
 	if err := pgLockRole(txn, owner); err != nil {
 		return err
 	}
@@ -206,6 +210,10 @@ func resourcePostgreSQLDefaultPrivilegesDelete(db *DBConnection, d *schema.Resou
 	}
 	defer deferredRollback(txn)
 
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
+
 	if err := pgLockRole(txn, owner); err != nil {
 		return err
 	}
@@ -230,6 +238,10 @@ func readRoleDefaultPrivileges(txn *sql.Tx, db *DBConnection, d *schema.Resource
 	pgSchema := d.Get("schema").(string)
 	objectType := d.Get("object_type").(string)
 	privilegesInput := d.Get("privileges").(*schema.Set).List()
+
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
 
 	if err := pgLockRole(txn, owner); err != nil {
 		return err

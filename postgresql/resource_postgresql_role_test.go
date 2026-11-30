@@ -153,6 +153,10 @@ resource "postgresql_role" "update_role" {
   assume_role = "${postgresql_role.group_role.name}"
 }
 `
+	// Back to the creation settings; the memberships are revoked only by an
+	// explicit empty list: without `roles` they are left as they are.
+	configReset := strings.Replace(configCreate, "  login = true\n", "  login = true\n  roles = []\n", 1)
+
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
 			testAccPreCheck(t)
@@ -202,7 +206,7 @@ resource "postgresql_role" "update_role" {
 			// apply the first one again to test that the granted role is correctly
 			// revoked and the search path has been reset to default.
 			{
-				Config: configCreate,
+				Config: configReset,
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckPostgresqlRoleExists("update_role", []string{}, nil),
 					resource.TestCheckResourceAttr("postgresql_role.update_role", "name", "update_role"),
