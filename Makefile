@@ -8,7 +8,7 @@ build: fmtcheck
 	go install
 
 test: fmtcheck
-	go test $(TEST) $(TESTARGS) -timeout=30s -parallel=4
+	@"$(CURDIR)/tests/gotest.sh" $(TEST) $(TESTARGS) -timeout=30s -parallel=4
 
 testacc_setup: fmtcheck
 	@sh -c "'$(CURDIR)/tests/testacc_setup.sh'"

@@ -673,18 +673,13 @@ func terminateBConnections(db *DBConnection, dbName string) error {
 	if db.featureSupported(featurePid) {
 		pid = "pid"
 	}
-	// Only the client connections the user may terminate: pg_terminate_backend
-	// of any other one fails the whole statement. Background processes (e.g.
-	// an autovacuum worker, which DROP DATABASE stops itself) and, without
-	// superuser, the connections of superusers and of roles the user has not
-	// the privileges of (nor pg_signal_backend) are left; DROP DATABASE then
-	// says which database is still in use.
-	filters := []string{"a.datname = $1", fmt.Sprintf("a.%[1]s <> pg_catalog.pg_backend_pid()", pid)}
-	if db.featureSupported(featureBackendType) {
-		filters = append(filters, "a.backend_type = 'client backend'")
-	}
+	// Only the client connections the user may terminate: one it may not
+	// (an autovacuum worker, which DROP DATABASE stops itself, a superuser's,
+	// one of a role it has no privileges of) fails the whole statement.
+	filters := []string{"a.datname = $1", fmt.Sprintf("a.%s <> pg_catalog.pg_backend_pid()", pid)}
 	signalBackend := "false"
 	if db.featureSupported(featureBackendType) {
+		filters = append(filters, "a.backend_type = 'client backend'")
 		signalBackend = "pg_catalog.pg_has_role('pg_signal_backend', 'USAGE')"
 	}
 	filters = append(filters, fmt.Sprintf(`(

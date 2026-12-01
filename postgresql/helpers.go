@@ -37,6 +37,13 @@ func PGResourceExistsFunc(fn func(*DBConnection, *schema.ResourceData) (bool, er
 	}
 }
 
+// closeRows closes rows in a defer, where the error can only be logged.
+func closeRows(rows *sql.Rows) {
+	if err := rows.Close(); err != nil {
+		log.Printf("[WARN] error closing rows: %v", err)
+	}
+}
+
 // QueryAble is a DB connection (sql.DB/Tx)
 type QueryAble interface {
 	Exec(query string, args ...any) (sql.Result, error)
@@ -543,11 +550,7 @@ func getTablesOwner(db QueryAble, schemaName string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error while looking for owners of tables in schema '%s': %w", schemaName, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	var owners []string
 	for rows.Next() {
@@ -629,15 +632,10 @@ func pgLockRole(txn *sql.Tx, role string) error {
 // privileges in a database.
 const privilegesLockKey = 0x7466_7067 // "tfpg"
 
-// pgLockPrivileges serializes the changes of privileges (GRANT/REVOKE,
-// ALTER DEFAULT PRIVILEGES, role memberships) made through the current
-// database. Terraform runs resources in parallel, and two such statements
-// updating the same catalog row at once (the ACL of a schema, the memberships
-// granted to the current user by withRolesGranted...) fail with
-// "tuple concurrently updated" (cyrilgdn/terraform-provider-postgresql#178).
-//
-// It must be the first advisory lock of the transaction: the role locks taken
-// afterwards then never wait on each other in a different order.
+// pgLockPrivileges serializes the changes of privileges and memberships:
+// parallel statements updating the same catalog row fail with "tuple
+// concurrently updated" (cyrilgdn/terraform-provider-postgresql#178). Take it
+// before any other advisory lock of the transaction to avoid deadlocks.
 func pgLockPrivileges(txn *sql.Tx) error {
 	// Disable statement timeout for this connection otherwise the lock could fail
 	if _, err := txn.Exec("SET statement_timeout = 0"); err != nil {

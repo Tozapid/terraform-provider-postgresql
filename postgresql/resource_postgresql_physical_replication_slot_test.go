@@ -87,8 +87,7 @@ func TestAccPostgresqlPhysicalReplicationSlot_DroppedOutside(t *testing.T) {
 }
 
 func physicalReplicationSlotExists(name string) (bool, error) {
-	client := testAccProvider.Meta().(*Client)
-	db, err := client.Connect()
+	db, err := testAccConnect()
 	if err != nil {
 		return false, err
 	}

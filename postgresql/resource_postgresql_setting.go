@@ -139,30 +139,35 @@ func settingTarget(d *schema.ResourceData) string {
 	}
 }
 
+// splitSettingList splits the value of a list parameter into its elements,
+// without the quotes PostgreSQL puts only where needed ("$user", public).
+func splitSettingList(value string) []string {
+	var items []string
+	for _, item := range strings.Split(value, ",") {
+		items = append(items, strings.Trim(strings.TrimSpace(item), `"`))
+	}
+	return items
+}
+
 // settingValueSQL renders the value for SET ... TO.
 func settingValueSQL(name, value string) string {
 	if !listSettings[strings.ToLower(name)] {
 		return pq.QuoteLiteral(value)
 	}
-	var items []string
-	for _, item := range strings.Split(value, ",") {
-		items = append(items, pq.QuoteLiteral(strings.Trim(strings.TrimSpace(item), `"`)))
+	items := splitSettingList(value)
+	for i, item := range items {
+		items[i] = pq.QuoteLiteral(item)
 	}
 	return strings.Join(items, ", ")
 }
 
-// normalizeSettingValue makes a value given in the configuration comparable
-// with the one PostgreSQL keeps: list elements are quoted by PostgreSQL only
-// when needed ("$user", public).
+// normalizeSettingValue makes a configured value comparable with the one
+// PostgreSQL keeps.
 func normalizeSettingValue(name, value string) string {
 	if !listSettings[strings.ToLower(name)] {
 		return value
 	}
-	var items []string
-	for _, item := range strings.Split(value, ",") {
-		items = append(items, strings.Trim(strings.TrimSpace(item), `"`))
-	}
-	return strings.Join(items, ", ")
+	return strings.Join(splitSettingList(value), ", ")
 }
 
 // lockSetting serializes changes of the same pg_db_role_setting row, which

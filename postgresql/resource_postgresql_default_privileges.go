@@ -13,6 +13,8 @@ import (
 	"github.com/lib/pq"
 )
 
+var defaultPrivilegesObjectTypes = []string{"table", "sequence", "function", "routine", "type", "schema"}
+
 func resourcePostgreSQLDefaultPrivileges() *schema.Resource {
 	return &schema.Resource{
 		Create: PGResourceFunc(resourcePostgreSQLDefaultPrivilegesCreate),
@@ -49,18 +51,11 @@ func resourcePostgreSQLDefaultPrivileges() *schema.Resource {
 				Description: "The database schema to set default privileges for this role",
 			},
 			"object_type": {
-				Type:     schema.TypeString,
-				Required: true,
-				ForceNew: true,
-				ValidateFunc: validation.StringInSlice([]string{
-					"table",
-					"sequence",
-					"function",
-					"routine",
-					"type",
-					"schema",
-				}, false),
-				Description: "The PostgreSQL object type to set the default privileges on (one of: table, sequence, function, routine, type, schema)",
+				Type:         schema.TypeString,
+				Required:     true,
+				ForceNew:     true,
+				ValidateFunc: validation.StringInSlice(defaultPrivilegesObjectTypes, false),
+				Description:  "The PostgreSQL object type to set the default privileges on (one of: " + strings.Join(defaultPrivilegesObjectTypes, ", ") + ")",
 			},
 			"privileges": {
 				Type:        schema.TypeSet,

@@ -150,8 +150,7 @@ func testAccCheckSettingsDestroy(role, database string) resource.TestCheckFunc {
 }
 
 func readTestSetting(role, database, name string) (string, bool, error) {
-	client := testAccProvider.Meta().(*Client)
-	db, err := client.Connect()
+	db, err := testAccConnect()
 	if err != nil {
 		return "", false, err
 	}

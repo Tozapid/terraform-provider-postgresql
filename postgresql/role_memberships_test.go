@@ -84,8 +84,7 @@ resource "postgresql_role" "managed" {
 // testAccCheckRoleMemberships compares the roles granted to role with expected.
 func testAccCheckRoleMemberships(role string, expected ...string) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		client := testAccProvider.Meta().(*Client)
-		db, err := client.Connect()
+		db, err := testAccConnect()
 		if err != nil {
 			return err
 		}

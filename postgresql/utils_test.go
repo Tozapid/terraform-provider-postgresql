@@ -26,21 +26,25 @@ func closeDB(t *testing.T, db *sql.DB) {
 
 // Can be used in a PreCheck function to disable test based on feature.
 func testCheckCompatibleVersion(t *testing.T, feature featureName) {
-	client := testAccProvider.Meta().(*Client)
-	db, err := client.Connect()
+	db, err := testAccConnect()
 	if err != nil {
 		t.Fatalf("could connect to database: %v", err)
 	}
 	if !db.featureSupported(feature) {
-		t.Skipf("Skip extension tests for Postgres %s", db.version)
+		t.Skipf("needs PostgreSQL %s, server is %s", featureVersions(feature), db.version)
 	}
+}
+
+// testAccConnect connects with the configuration of the test provider.
+func testAccConnect() (*DBConnection, error) {
+	return testAccProvider.Meta().(*Client).Connect()
 }
 
 // Some tests have to be run as a real superuser (not RDS like)
 func testSuperuserPreCheck(t *testing.T) {
 	client := testAccProvider.Meta().(*Client)
 	if !client.config.Superuser {
-		t.Skip("Skip test: This test can be run only with a real superuser")
+		t.Skip("needs a real superuser, not an RDS-like admin")
 	}
 }
 
@@ -70,14 +74,14 @@ func getTestConfig(t *testing.T) Config {
 
 func skipIfNotAcc(t *testing.T) {
 	if os.Getenv(resource.EnvTfAcc) == "" {
-		t.Skipf("Acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
+		t.Skipf("acceptance test: set %s to run it", resource.EnvTfAcc)
 	}
 }
 
 // Skip tests on RDS like environments
 func skipIfNotSuperuser(t *testing.T) {
 	if os.Getenv("PGSUPERUSER") == "false" {
-		t.Skip("Acceptance tests skipped due to lack of real superuser privileges")
+		t.Skip("needs a real superuser, not an RDS-like admin")
 	}
 }
 

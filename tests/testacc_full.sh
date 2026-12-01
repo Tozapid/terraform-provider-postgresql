@@ -12,8 +12,8 @@ setup() {
 }
 
 run() {
-  go test -count=1 ./postgresql -v -timeout 120m
-  
+  "$(pwd)"/tests/gotest.sh -count=1 ./postgresql -timeout 120m
+
   # keep the return value for the scripts to fail and clean properly
   return $?
 }

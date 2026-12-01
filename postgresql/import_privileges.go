@@ -3,7 +3,6 @@ package postgresql
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 
@@ -11,16 +10,14 @@ import (
 	"github.com/lib/pq"
 )
 
-// The IDs of postgresql_grant and postgresql_default_privileges join their
-// attributes with "_", which role, database and schema names may contain too:
-// they cannot be split back. Their import IDs use "|" instead:
+// The IDs of postgresql_grant and postgresql_default_privileges join names
+// that may contain "_" with "_", so their import IDs use "|":
 //
 //	postgresql_grant:              role|database|object_type[|schema[|objects[|columns[|privilege]]]]
 //	postgresql_default_privileges: role|database|owner|object_type[|schema]
 //
-// objects and columns are comma-separated. privilege is only for a column
-// grant (one privilege each) whose columns have several. The privileges are read from
-// PostgreSQL; with_grant_option is not, it is false after the import.
+// objects and columns are comma-separated; privilege picks one for a column
+// grant when the columns have several. with_grant_option is not read: false.
 
 func splitImportID(id string, minParts, maxParts int, format string) ([]string, error) {
 	parts := strings.Split(id, "|")
@@ -69,7 +66,7 @@ func importPostgreSQLGrant(_ context.Context, d *schema.ResourceData, meta any) 
 	if !slices.Contains(allowedObjectTypes, objectType) {
 		return nil, fmt.Errorf("object_type %q is not one of %s", objectType, strings.Join(allowedObjectTypes, ", "))
 	}
-	schemaless := objectType == "database" || objectType == "foreign_data_wrapper" || objectType == "foreign_server"
+	schemaless := !grantHasSchema(objectType)
 	switch {
 	case schemaless && pgSchema != "":
 		return nil, fmt.Errorf("object_type %s has no schema: leave it empty (%s)", objectType, format)
@@ -128,9 +125,8 @@ func importPostgreSQLDefaultPrivileges(_ context.Context, d *schema.ResourceData
 	}
 	role, database, owner, objectType, pgSchema := parts[0], parts[1], parts[2], parts[3], parts[4]
 
-	allowed := []string{"table", "sequence", "function", "routine", "type", "schema"}
-	if !slices.Contains(allowed, objectType) {
-		return nil, fmt.Errorf("object_type %q is not one of %s", objectType, strings.Join(allowed, ", "))
+	if !slices.Contains(defaultPrivilegesObjectTypes, objectType) {
+		return nil, fmt.Errorf("object_type %q is not one of %s", objectType, strings.Join(defaultPrivilegesObjectTypes, ", "))
 	}
 
 	if err := setAll(d, map[string]any{
@@ -189,11 +185,7 @@ ORDER BY 1`, role, pgSchema, table, pq.Array(names))
 	if err != nil {
 		return "", fmt.Errorf("could not read the column privileges of %s: %w", role, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 	var found []string
 	for rows.Next() {
 		var p string

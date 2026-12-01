@@ -180,12 +180,14 @@ func setPubOwner(txn *sql.Tx, d *schema.ResourceData) error {
 	return nil
 }
 
+var errPublicationSchemasUnsupported = fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
+
 func setPubTables(txn *sql.Tx, d *schema.ResourceData, schemasSupported bool) error {
 	if !d.HasChange(pubTablesAttr) && !d.HasChange(pubSchemasAttr) {
 		return nil
 	}
 	if d.HasChange(pubSchemasAttr) && !schemasSupported {
-		return fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
+		return errPublicationSchemasUnsupported
 	}
 
 	var queries []string
@@ -399,11 +401,7 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 	if err != nil {
 		return fmt.Errorf("could not get publication tables: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	for rows.Next() {
 		var table string
@@ -516,7 +514,7 @@ func getTablesForPublication(d *schema.ResourceData, schemasSupported bool) (str
 	}
 	if setSchemas, ok := d.GetOk(pubSchemasAttr); ok {
 		if !schemasSupported {
-			return "", fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
+			return "", errPublicationSchemasUnsupported
 		}
 		var slist []string
 		for _, s := range setSchemas.(*schema.Set).List() {
@@ -648,11 +646,7 @@ func readPublicationSchemas(txn *sql.Tx, publication string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not get publication schemas: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	var schemas []string
 	for rows.Next() {

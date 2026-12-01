@@ -147,7 +147,7 @@ func resourcePostgreSQLGrantCreateOrUpdate(db *DBConnection, d *schema.ResourceD
 
 	// Validate parameters.
 	objectType := d.Get("object_type").(string)
-	if d.Get("schema").(string) == "" && !sliceContainsStr([]string{"database", "foreign_data_wrapper", "foreign_server"}, objectType) {
+	if d.Get("schema").(string) == "" && grantHasSchema(objectType) {
 		return fmt.Errorf("parameter 'schema' is mandatory for postgresql_grant resource")
 	}
 	if d.Get("objects").(*schema.Set).Len() > 0 && (objectType == "database" || objectType == "schema") {
@@ -396,11 +396,7 @@ ORDER BY col_privs.attname
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	for rows.Next() {
 		var objName string
@@ -856,7 +852,7 @@ func checkRoleDBSchemaExists(db *DBConnection, d *schema.ResourceData) (bool, er
 
 	// Check the schema exists (the SQL connection needs to be on the right database)
 	pgSchema := d.Get("schema").(string)
-	if !sliceContainsStr([]string{"database", "foreign_data_wrapper", "foreign_server"}, d.Get("object_type").(string)) && pgSchema != "" {
+	if grantHasSchema(d.Get("object_type").(string)) && pgSchema != "" {
 		exists, err = schemaExists(txn, pgSchema)
 		if err != nil {
 			return false, err
@@ -870,11 +866,17 @@ func checkRoleDBSchemaExists(db *DBConnection, d *schema.ResourceData) (bool, er
 	return true, nil
 }
 
+// grantHasSchema tells the object types of a schema from database,
+// foreign_data_wrapper and foreign_server.
+func grantHasSchema(objectType string) bool {
+	return objectType != "database" && objectType != "foreign_data_wrapper" && objectType != "foreign_server"
+}
+
 func generateGrantID(d *schema.ResourceData) string {
 	parts := []string{d.Get("role").(string), d.Get("database").(string)}
 
 	objectType := d.Get("object_type").(string)
-	if objectType != "database" && objectType != "foreign_data_wrapper" && objectType != "foreign_server" {
+	if grantHasSchema(objectType) {
 		parts = append(parts, d.Get("schema").(string))
 	}
 	parts = append(parts, objectType)

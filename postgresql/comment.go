@@ -14,12 +14,9 @@ import (
 // subscriptions.
 const commentAttr = "comment"
 
-// commentSchema is the "comment" attribute of a resource.
-//
-// It is managed only once it is set in the configuration: an object whose
-// comment was set outside of Terraform keeps it as long as the attribute is
-// absent, so adding the attribute to the provider changes nothing for existing
-// configurations. An empty string removes the comment.
+// commentSchema is the "comment" attribute of a resource. It is managed only
+// when set in the configuration, so a comment made outside of Terraform stays;
+// an empty string removes it.
 func commentSchema(object string) *schema.Schema {
 	return &schema.Schema{
 		Type:     schema.TypeString,
@@ -43,10 +40,8 @@ func suppressUnmanagedComment(_, _, _ string, d *schema.ResourceData) bool {
 	return config.GetAttr(commentAttr).IsNull()
 }
 
-// setComment runs COMMENT ON <object> when the comment changed (or is set on
-// creation). object is the SQL target, already quoted, e.g. `ROLE "app"`.
-// For objects inside a database (schemas, functions...), db must be connected
-// to that database.
+// setComment runs COMMENT ON <object> (quoted SQL target, e.g. `ROLE "app"`)
+// when the comment changed. db must be connected to the object's database.
 func setComment(db QueryAble, d *schema.ResourceData, object string) error {
 	if !d.HasChange(commentAttr) {
 		return nil

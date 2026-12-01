@@ -166,10 +166,8 @@ func resourcePostgreSQLSubscriptionReadImpl(db *DBConnection, d *schema.Resource
 	err = txn.QueryRow(query, pqQuoteLiteral(subName)).Scan(&connInfo, pq.Array(&publications), &slotName)
 
 	if err != nil {
-		// we already checked that the subscription exists
-		if !subscriptionConnInfoWriteOnly(d) {
-			d.Set("conninfo", d.Get("conninfo").(string))
-		}
+		// we already checked that the subscription exists: conninfo stays as
+		// it is in the state
 
 		setPublications, ok := d.GetOk("publications")
 		if !ok {
@@ -198,10 +196,8 @@ func resourcePostgreSQLSubscriptionReadImpl(db *DBConnection, d *schema.Resource
 		d.Set("slot_name", slotName)
 	}
 
-	// pg_subscription is a shared catalog, but the comment of a subscription
-	// is kept in pg_description of its database (obj_description). Like
-	// pg_subscription above, this may be refused to a non-superuser: the
-	// comment is then left as it is in the state.
+	// The comment is in pg_description of the subscription's database; a
+	// non-superuser may be refused it, as pg_subscription above.
 	if err := readComment(txn, d,
 		"SELECT obj_description(s.oid, 'pg_subscription') FROM pg_catalog.pg_subscription s "+
 			"JOIN pg_catalog.pg_database d ON d.oid = s.subdbid "+

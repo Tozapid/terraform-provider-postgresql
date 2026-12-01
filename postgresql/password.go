@@ -18,15 +18,10 @@ const (
 	scramPrefix     = "SCRAM-SHA-256$"
 )
 
-// passwordForSQL returns what goes into `PASSWORD '...'` of CREATE/ALTER ROLE.
-//
-// When the server stores SCRAM-SHA-256 passwords, the verifier is computed here
-// and sent instead of the password: PostgreSQL takes a verifier as it is, and a
-// statement logged by the server (log_statement, pgaudit, RDS logs...) then
-// does not hold the password (cyrilgdn/terraform-provider-postgresql#155).
-// Logging in is the same. The password is sent as before when it is already a
-// hash, when the server stores MD5 hashes, or when it is not printable ASCII
-// (PostgreSQL normalizes such passwords with SASLprep, which is not done here).
+// passwordForSQL returns what goes into `PASSWORD '...'` of CREATE/ALTER ROLE:
+// the SCRAM-SHA-256 verifier when the server stores those, so that statement
+// logs do not hold the password (cyrilgdn/terraform-provider-postgresql#155).
+// Hashes, MD5 servers and non-ASCII passwords (SASLprep) get the password.
 func passwordForSQL(db QueryAble, password string) (string, error) {
 	if !shouldHashPassword(password) {
 		return password, nil
