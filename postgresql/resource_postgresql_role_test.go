@@ -249,10 +249,11 @@ resource "postgresql_role" "test_role" {
 			if err != nil {
 				t.Fatalf("could connect to database: %v", err)
 			}
-			// Requires >= 9 and <16
-			// We disable this test for >= pg16 as it makes no sense with the new createRoleSelfGrant feature
+			// Since PostgreSQL 16 the creator of a role is granted it
+			// (createrole_self_grant): the test makes no sense there.
 			if !db.featureSupported(featurePrivileges) || db.featureSupported(featureCreateRoleSelfGrant) {
-				t.Skipf("Skip extension tests for Postgres %s", db.version)
+				t.Skipf("needs PostgreSQL %s and not %s, server is %s",
+					featureVersions(featurePrivileges), featureVersions(featureCreateRoleSelfGrant), db.version)
 			}
 		},
 		Providers:    testAccProviders,

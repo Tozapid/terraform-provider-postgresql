@@ -61,94 +61,110 @@ const (
 	featureMaintainPrivilege
 )
 
+// versionRange is the PostgreSQL versions with a feature, with the range as
+// written (e.g. ">=11.0.0") to tell it.
+type versionRange struct {
+	check semver.Range
+	text  string
+}
+
+func newVersionRange(text string) versionRange {
+	return versionRange{check: semver.MustParseRange(text), text: text}
+}
+
+// featureVersions returns the PostgreSQL versions with a feature, e.g. ">=11.0.0".
+func featureVersions(name featureName) string {
+	return featureSupported[name].text
+}
+
 var (
 	dbRegistryLock sync.Mutex
 	dbRegistry     map[string]*DBConnection = make(map[string]*DBConnection, 1)
 
 	// Mapping of feature flags to versions
-	featureSupported = map[featureName]semver.Range{
+	featureSupported = map[featureName]versionRange{
 		// CREATE ROLE WITH
-		featureCreateRoleWith: semver.MustParseRange(">=8.1.0"),
+		featureCreateRoleWith: newVersionRange(">=8.1.0"),
 
 		// CREATE DATABASE has ALLOW_CONNECTIONS support
-		featureDBAllowConnections: semver.MustParseRange(">=9.5.0"),
+		featureDBAllowConnections: newVersionRange(">=9.5.0"),
 
 		// CREATE DATABASE has IS_TEMPLATE support
-		featureDBIsTemplate: semver.MustParseRange(">=9.5.0"),
+		featureDBIsTemplate: newVersionRange(">=9.5.0"),
 
 		// https://www.postgresql.org/docs/9.0/static/libpq-connect.html
-		featureFallbackApplicationName: semver.MustParseRange(">=9.0.0"),
+		featureFallbackApplicationName: newVersionRange(">=9.0.0"),
 
 		// CREATE SCHEMA IF NOT EXISTS
-		featureSchemaCreateIfNotExist: semver.MustParseRange(">=9.3.0"),
+		featureSchemaCreateIfNotExist: newVersionRange(">=9.3.0"),
 
 		// row-level security
-		featureRLS: semver.MustParseRange(">=9.5.0"),
+		featureRLS: newVersionRange(">=9.5.0"),
 
 		// CREATE ROLE has REPLICATION support.
-		featureReplication: semver.MustParseRange(">=9.1.0"),
+		featureReplication: newVersionRange(">=9.1.0"),
 
 		// CREATE EXTENSION support.
-		featureExtension: semver.MustParseRange(">=9.1.0"),
+		featureExtension: newVersionRange(">=9.1.0"),
 
 		// We do not support postgresql_grant and postgresql_default_privileges
 		// for Postgresql < 9.
-		featurePrivileges: semver.MustParseRange(">=9.0.0"),
+		featurePrivileges: newVersionRange(">=9.0.0"),
 
 		// Object PROCEDURE support
-		featureProcedure: semver.MustParseRange(">=11.0.0"),
+		featureProcedure: newVersionRange(">=11.0.0"),
 
 		// Object ROUTINE support
-		featureRoutine: semver.MustParseRange(">=11.0.0"),
+		featureRoutine: newVersionRange(">=11.0.0"),
 		// ALTER DEFAULT PRIVILEGES has ON SCHEMAS support
 		// for Postgresql >= 10
-		featurePrivilegesOnSchemas: semver.MustParseRange(">=10.0.0"),
+		featurePrivilegesOnSchemas: newVersionRange(">=10.0.0"),
 
 		// DROP DATABASE WITH FORCE
 		// for Postgresql >= 13
-		featureForceDropDatabase: semver.MustParseRange(">=13.0.0"),
+		featureForceDropDatabase: newVersionRange(">=13.0.0"),
 
 		// Column procpid was replaced by pid in pg_stat_activity
 		// for Postgresql >= 9.2 and above
-		featurePid: semver.MustParseRange(">=9.2.0"),
+		featurePid: newVersionRange(">=9.2.0"),
 
 		// pg_stat_activity.backend_type and the role pg_signal_backend
-		featureBackendType: semver.MustParseRange(">=10.0.0"),
+		featureBackendType: newVersionRange(">=10.0.0"),
 
 		// attribute publish_via_partition_root for partition is supported
-		featurePublishViaRoot: semver.MustParseRange(">=13.0.0"),
+		featurePublishViaRoot: newVersionRange(">=13.0.0"),
 
 		// FOR TABLES IN SCHEMA in publications
-		featurePublicationSchemas: semver.MustParseRange(">=15.0.0"),
+		featurePublicationSchemas: newVersionRange(">=15.0.0"),
 
-		featureEventTrigger:      semver.MustParseRange(">=9.3.0"),
-		featureEventTriggerLogin: semver.MustParseRange(">=17.0.0"),
+		featureEventTrigger:      newVersionRange(">=9.3.0"),
+		featureEventTriggerLogin: newVersionRange(">=17.0.0"),
 		// CREATE TRIGGER ... EXECUTE FUNCTION (EXECUTE PROCEDURE before)
-		featureExecuteFunction: semver.MustParseRange(">=11.0.0"),
+		featureExecuteFunction: newVersionRange(">=11.0.0"),
 
 		// attribute pubtruncate for publications is supported
-		featurePubTruncate: semver.MustParseRange(">=11.0.0"),
+		featurePubTruncate: newVersionRange(">=11.0.0"),
 
 		// attribute pubtruncate for publications is supported
-		featurePubWithoutTruncate: semver.MustParseRange("<11.0.0"),
+		featurePubWithoutTruncate: newVersionRange("<11.0.0"),
 
 		// publication is Supported
-		featurePublication: semver.MustParseRange(">=10.0.0"),
+		featurePublication: newVersionRange(">=10.0.0"),
 
 		// We do not support CREATE FUNCTION for Postgresql < 8.4
-		featureFunction: semver.MustParseRange(">=8.4.0"),
+		featureFunction: newVersionRange(">=8.4.0"),
 		// CREATE SERVER support
-		featureServer: semver.MustParseRange(">=10.0.0"),
+		featureServer: newVersionRange(">=10.0.0"),
 
-		featureDatabaseOwnerRole: semver.MustParseRange(">=15.0.0"),
+		featureDatabaseOwnerRole: newVersionRange(">=15.0.0"),
 
 		// New privileges rules in version 16
 		// https://www.postgresql.org/docs/16/release-16.html#RELEASE-16-PRIVILEGES
-		featureCreateRoleSelfGrant: semver.MustParseRange(">=16.0.0"),
-		featureSecurityLabel:       semver.MustParseRange(">=11.0.0"),
+		featureCreateRoleSelfGrant: newVersionRange(">=16.0.0"),
+		featureSecurityLabel:       newVersionRange(">=11.0.0"),
 
 		// MAINTAIN privilege on tables (PG 17+)
-		featureMaintainPrivilege: semver.MustParseRange(">=17.0.0"),
+		featureMaintainPrivilege: newVersionRange(">=17.0.0"),
 	}
 )
 
@@ -172,7 +188,7 @@ func (db *DBConnection) featureSupported(name featureName) bool {
 		panic(fmt.Sprintf("unknown feature flag %v", name))
 	}
 
-	return fn(db.version)
+	return fn.check(db.version)
 }
 
 // isSuperuser returns true if connected user is a Postgres SUPERUSER
@@ -246,7 +262,7 @@ func (c *Config) featureSupported(name featureName) bool {
 		panic(fmt.Sprintf("unknown feature flag %v", name))
 	}
 
-	return fn(c.ExpectedVersion)
+	return fn.check(c.ExpectedVersion)
 }
 
 // usesLibPQ tells whether lib/pq opens the connections (and applies sslmode,
