@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -206,6 +207,9 @@ type Config struct {
 	ExpectedVersion                 semver.Version
 	SSLClientCert                   *ClientCertificateConfig
 	SSLRootCertPath                 string
+	// SSLInline: SSLClientCert and SSLRootCertPath hold the PEM data, not
+	// file paths (see inlineSSLFiles).
+	SSLInline bool
 	GCPIAMImpersonateServiceAccount string
 }
 
@@ -238,12 +242,22 @@ func (c *Config) featureSupported(name featureName) bool {
 	return fn(c.ExpectedVersion)
 }
 
+// usesLibPQ tells whether the connections go through lib/pq itself, which
+// applies sslmode, sslrootcert and connect_timeout. With scheme awspostgres
+// and no sslmode, GoCloud opens them: it always verifies the server against
+// the RDS CA bundle and rejects these parameters. An explicit sslmode is
+// honored instead (cyrilgdn/terraform-provider-postgresql#343): e.g. require
+// through a tunnel or a CNAME, where the RDS host name does not match.
+func (c *Config) usesLibPQ() bool {
+	return c.Scheme == "postgres" || (c.Scheme == "awspostgres" && c.SSLMode != "")
+}
+
 func (c *Config) connParams() []string {
 	params := map[string]string{}
 
 	// sslmode and connect_timeout are not allowed with gocloud
 	// (TLS is provided by gocloud directly)
-	if c.Scheme == "postgres" {
+	if c.usesLibPQ() {
 		params["sslmode"] = c.SSLMode
 		params["connect_timeout"] = strconv.Itoa(c.ConnectTimeoutSec)
 	}
@@ -254,13 +268,16 @@ func (c *Config) connParams() []string {
 	if c.SSLClientCert != nil {
 		params["sslcert"] = c.SSLClientCert.CertificatePath
 		params["sslkey"] = c.SSLClientCert.KeyPath
-		if c.SSLClientCert.SSLInline {
-			params["sslinline"] = strconv.FormatBool(c.SSLClientCert.SSLInline)
-		}
 	}
 
 	if c.SSLRootCertPath != "" {
 		params["sslrootcert"] = c.SSLRootCertPath
+	}
+
+	// lib/pq reads sslcert, sslkey and sslrootcert all as contents or all as
+	// paths: inlineSSLFiles makes them alike.
+	if c.SSLInline {
+		params["sslinline"] = "true"
 	}
 
 	// Every connection of the pool acts as the role from its start, as
@@ -285,9 +302,13 @@ func (c *Config) connStr(database string) string {
 		host = strings.ReplaceAll(host, ":", "/")
 	}
 
+	scheme := c.Scheme
+	if c.usesLibPQ() {
+		scheme = "postgres"
+	}
 	connStr := fmt.Sprintf(
 		"%s://%s:%s@%s:%d/%s?%s",
-		c.Scheme,
+		scheme,
 		url.PathEscape(c.Username),
 		url.PathEscape(c.Password),
 		host,
@@ -378,7 +399,7 @@ func (c *Client) connectWithRetry(ctx context.Context, postgresDriverName, dsn s
 
 	connectRetryTimeout := time.Duration(c.config.ConnectionRetryTimeoutSeconds) * time.Second
 	retryError := retry.RetryContext(ctx, connectRetryTimeout, func() *retry.RetryError {
-		if c.config.Scheme == "postgres" {
+		if c.config.usesLibPQ() {
 			db, err = sql.Open(postgresDriverName, dsn)
 		} else if c.config.Scheme == "gcppostgres" && c.config.GCPIAMImpersonateServiceAccount != "" {
 			db, err = openImpersonatedGCPDBConnection(ctx, dsn, c.config.GCPIAMImpersonateServiceAccount)
@@ -495,4 +516,45 @@ func maskPassword(message, password string) string {
 // spaces separate the options.
 func escapeConnOption(value string) string {
 	return strings.NewReplacer(`\`, `\\`, " ", `\ `).Replace(value)
+}
+
+// isPEM tells a PEM value (the data) from a file path.
+func isPEM(value string) bool {
+	return strings.Contains(value, "-----BEGIN ")
+}
+
+// inlineSSLFiles sets config.SSLInline when the client certificate is inline
+// (clientcert.sslinline) or sslrootcert is the PEM data itself. lib/pq then
+// takes all three as data: the ones given as file paths are read here
+// (cyrilgdn/terraform-provider-postgresql#253).
+func inlineSSLFiles(config *Config) error {
+	clientInline := config.SSLClientCert != nil && config.SSLClientCert.SSLInline
+	if !clientInline && !isPEM(config.SSLRootCertPath) {
+		return nil
+	}
+	config.SSLInline = true
+
+	read := func(attribute string, value *string) error {
+		if *value == "" || isPEM(*value) {
+			return nil
+		}
+		data, err := os.ReadFile(*value)
+		if err != nil {
+			return fmt.Errorf("could not read %s: %w", attribute, err)
+		}
+		*value = string(data)
+		return nil
+	}
+	if err := read("sslrootcert", &config.SSLRootCertPath); err != nil {
+		return err
+	}
+	if config.SSLClientCert != nil && !clientInline {
+		if err := read("clientcert.cert", &config.SSLClientCert.CertificatePath); err != nil {
+			return err
+		}
+		if err := read("clientcert.key", &config.SSLClientCert.KeyPath); err != nil {
+			return err
+		}
+	}
+	return nil
 }

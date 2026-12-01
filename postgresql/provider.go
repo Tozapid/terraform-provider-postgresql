@@ -185,7 +185,7 @@ func Provider() *schema.Provider {
 			},
 			"sslrootcert": {
 				Type:        schema.TypeString,
-				Description: "The SSL server root certificate file path. The file must contain PEM encoded data.",
+				Description: "The SSL server root certificate: the path of a file of PEM encoded data, or the PEM data itself (-----BEGIN CERTIFICATE-----...), e.g. the RDS CA bundle.",
 				Optional:    true,
 			},
 
@@ -439,6 +439,10 @@ func providerConfigure(d *schema.ResourceData) (any, error) {
 				SSLInline:       spec["sslinline"].(bool),
 			}
 		}
+	}
+
+	if err := inlineSSLFiles(&config); err != nil {
+		return nil, err
 	}
 
 	if config.Scheme == "gcppostgres" {
