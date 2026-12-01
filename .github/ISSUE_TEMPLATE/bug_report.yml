@@ -1,0 +1,103 @@
+name: Bug report
+description: Something in the provider does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Check the [latest release](https://github.com/Tozapid/terraform-provider-postgresql/releases/latest) first: the issue may already be fixed.
+        Remove passwords, hosts and other secrets from everything you paste.
+
+  - type: input
+    id: provider-version
+    attributes:
+      label: Provider version
+      description: The version of `tozapid/postgresql` (`terraform version` shows it).
+      placeholder: "1.28.5"
+    validations:
+      required: true
+
+  - type: input
+    id: terraform-version
+    attributes:
+      label: Terraform version
+      placeholder: "1.15.4"
+    validations:
+      required: true
+
+  - type: input
+    id: postgresql
+    attributes:
+      label: PostgreSQL version and hosting
+      description: Version, and where it runs (self-hosted, AWS RDS, Aurora, Cloud SQL, Azure...).
+      placeholder: "17.4, AWS Aurora"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: superuser
+    attributes:
+      label: Does the provider connect as a superuser?
+      description: "`superuser = false` in the provider block on RDS, Aurora, Cloud SQL, Azure."
+      options:
+        - "Yes (superuser = true)"
+        - "No (superuser = false)"
+    validations:
+      required: true
+
+  - type: input
+    id: resources
+    attributes:
+      label: Affected resources or data sources
+      placeholder: postgresql_grant, postgresql_role
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Terraform configuration
+      description: The smallest configuration that shows the issue.
+      render: hcl
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. terraform apply
+        2. terraform plan
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, with the error or the unexpected plan.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug output
+      description: |
+        Optional. The relevant part of `TF_LOG=debug terraform apply`, or a link to a Gist for a long log.
+        A panic writes `crash.log`: attach it here.
+      render: shell
+
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Related issues or pull requests, here or in cyrilgdn/terraform-provider-postgresql.

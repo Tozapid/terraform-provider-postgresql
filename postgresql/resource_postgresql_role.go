@@ -422,6 +422,11 @@ func resourcePostgreSQLRoleDelete(db *DBConnection, d *schema.ResourceData) erro
 	}
 	defer deferredRollback(txn)
 
+	// DROP OWNED revokes the privileges of the role: the ACLs it changes are
+	// changed by grants too.
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
 	if err := pgLockRole(txn, roleName); err != nil {
 		return err
 	}
@@ -1301,6 +1306,11 @@ func reassignAndDropOwned(db *DBConnection, role, database string) error {
 	}
 	defer deferredRollback(txn)
 
+	// DROP OWNED revokes the privileges of the role: the ACLs it changes are
+	// changed by grants too.
+	if err := pgLockPrivileges(txn); err != nil {
+		return err
+	}
 	if err := pgLockRole(txn, role); err != nil {
 		return err
 	}
