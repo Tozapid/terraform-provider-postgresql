@@ -26,8 +26,7 @@ func closeDB(t *testing.T, db *sql.DB) {
 
 // Can be used in a PreCheck function to disable test based on feature.
 func testCheckCompatibleVersion(t *testing.T, feature featureName) {
-	client := testAccProvider.Meta().(*Client)
-	db, err := client.Connect()
+	db, err := testAccConnect()
 	if err != nil {
 		t.Fatalf("could connect to database: %v", err)
 	}
@@ -37,6 +36,11 @@ func testCheckCompatibleVersion(t *testing.T, feature featureName) {
 }
 
 // Some tests have to be run as a real superuser (not RDS like)
+// testAccConnect connects with the configuration of the test provider.
+func testAccConnect() (*DBConnection, error) {
+	return testAccProvider.Meta().(*Client).Connect()
+}
+
 func testSuperuserPreCheck(t *testing.T) {
 	client := testAccProvider.Meta().(*Client)
 	if !client.config.Superuser {

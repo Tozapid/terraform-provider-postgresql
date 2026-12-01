@@ -57,8 +57,7 @@ resource "postgresql_role" "date" {
 // testAccCheckRoleValidUntil compares rolvaliduntil with an RFC 3339 instant.
 func testAccCheckRoleValidUntil(role, expected string) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		client := testAccProvider.Meta().(*Client)
-		db, err := client.Connect()
+		db, err := testAccConnect()
 		if err != nil {
 			return err
 		}

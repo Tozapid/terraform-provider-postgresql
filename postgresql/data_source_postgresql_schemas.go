@@ -2,7 +2,6 @@ package postgresql
 
 import (
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -104,11 +103,7 @@ func dataSourcePostgreSQLSchemasRead(db *DBConnection, d *schema.ResourceData) e
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	schemas := []string{}
 	for rows.Next() {

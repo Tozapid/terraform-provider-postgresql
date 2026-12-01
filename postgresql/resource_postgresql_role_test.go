@@ -245,8 +245,7 @@ resource "postgresql_role" "test_role" {
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
 			testAccPreCheck(t)
-			client := testAccProvider.Meta().(*Client)
-			db, err := client.Connect()
+			db, err := testAccConnect()
 			if err != nil {
 				t.Fatalf("could connect to database: %v", err)
 			}

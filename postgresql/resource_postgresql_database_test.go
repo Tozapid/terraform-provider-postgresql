@@ -177,8 +177,7 @@ func TestAccPostgresqlDatabase_Update(t *testing.T) {
 		PreCheck: func() {
 			testAccPreCheck(t)
 
-			client := testAccProvider.Meta().(*Client)
-			db, err := client.Connect()
+			db, err := testAccConnect()
 			if err != nil {
 				t.Fatalf("could not connect to database: %v", err)
 			}
@@ -379,8 +378,7 @@ func checkUserMembership(
 	t *testing.T, member, role string, shouldHaveRole bool,
 ) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
-		client := testAccProvider.Meta().(*Client)
-		db, err := client.Connect()
+		db, err := testAccConnect()
 		if err != nil {
 			t.Fatalf("could to create connection pool: %v", err)
 		}

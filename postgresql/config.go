@@ -249,12 +249,9 @@ func (c *Config) featureSupported(name featureName) bool {
 	return fn(c.ExpectedVersion)
 }
 
-// usesLibPQ tells whether the connections go through lib/pq itself, which
-// applies sslmode, sslrootcert and connect_timeout. With scheme awspostgres
-// and no sslmode, GoCloud opens them: it always verifies the server against
-// the RDS CA bundle and rejects these parameters. An explicit sslmode is
-// honored instead (cyrilgdn/terraform-provider-postgresql#343): e.g. require
-// through a tunnel or a CNAME, where the RDS host name does not match.
+// usesLibPQ tells whether lib/pq opens the connections (and applies sslmode,
+// sslrootcert and connect_timeout). awspostgres goes through GoCloud, which
+// ignores them, unless sslmode is set (cyrilgdn/terraform-provider-postgresql#343).
 func (c *Config) usesLibPQ() bool {
 	return c.Scheme == "postgres" || (c.Scheme == "awspostgres" && c.SSLMode != "")
 }
@@ -502,9 +499,7 @@ func openImpersonatedGCPDBConnection(ctx context.Context, dsn string, targetServ
 	return opener.OpenPostgresURL(ctx, dbURL)
 }
 
-// maskPassword hides password in an error message. The connection string holds
-// it URL-escaped (url.PathEscape), and drivers may print it escaped another way,
-// so every form is masked, wherever and however often it appears
+// maskPassword hides every escaped form of password in an error message
 // (cyrilgdn/terraform-provider-postgresql#428).
 func maskPassword(message, password string) string {
 	if password == "" {
@@ -531,13 +526,10 @@ func isPEM(value string) bool {
 }
 
 // inlineSSLFiles lets sslrootcert be the PEM data itself
-// (cyrilgdn/terraform-provider-postgresql#253). lib/pq takes sslcert, sslkey
-// and sslrootcert all as data (sslinline, which needs a client certificate)
-// or all as paths:
-//   - inline client certificate (clientcert.sslinline): sslrootcert given as
-//     a path is read, all go as data;
-//   - otherwise sslrootcert given as data is written to a file (writeCAFile),
-//     all go as paths.
+// (cyrilgdn/terraform-provider-postgresql#253). lib/pq takes the certificates
+// all as data (sslinline, only with a client certificate) or all as paths, so
+// a root certificate file is read for an inline client certificate, and root
+// certificate data is written to a file otherwise.
 func inlineSSLFiles(config *Config) error {
 	if config.SSLClientCert != nil && config.SSLClientCert.SSLInline {
 		config.SSLInline = true
@@ -582,18 +574,13 @@ func writeCAFile(data string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // gone once renamed
 	if _, err := tmp.WriteString(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
 		return "", err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmp.Name())
 		return "", err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return "", err
-	}
-	return path, nil
+	return path, os.Rename(tmp.Name(), path)
 }

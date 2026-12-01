@@ -54,8 +54,7 @@ resource "postgresql_grant" "rw_database" {
 // letters in the database (any of the given spellings).
 func testAccCheckDatabaseACL(database, role string, letters ...string) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		client := testAccProvider.Meta().(*Client)
-		db, err := client.Connect()
+		db, err := testAccConnect()
 		if err != nil {
 			return err
 		}

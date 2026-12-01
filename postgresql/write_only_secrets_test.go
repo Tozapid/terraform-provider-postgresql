@@ -28,8 +28,7 @@ func testAccCheckNoSecretInState(secret string) resource.TestCheckFunc {
 // PostgreSQL with expected.
 func testAccCheckUserMappingOption(user, server, option, expected string) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		client := testAccProvider.Meta().(*Client)
-		db, err := client.Connect()
+		db, err := testAccConnect()
 		if err != nil {
 			return err
 		}

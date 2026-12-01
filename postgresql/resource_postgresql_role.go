@@ -402,10 +402,8 @@ func resourcePostgreSQLRoleCreate(db *DBConnection, d *schema.ResourceData) erro
 func resourcePostgreSQLRoleDelete(db *DBConnection, d *schema.ResourceData) error {
 	roleName := d.Get(roleNameAttr).(string)
 
-	// The objects and privileges of the role in the other databases first,
-	// each in its own transaction: the role granted to the current user by
-	// withRolesGranted in the main transaction below would otherwise make the
-	// other connections wait for it.
+	// The other databases first, each in its own transaction: the main one
+	// below holds the role granted by withRolesGranted, which they would wait for.
 	if !d.Get(roleSkipReassignOwnedAttr).(bool) {
 		databases, err := roleDependentDatabases(db, roleName)
 		if err != nil {
@@ -553,14 +551,14 @@ func resourcePostgreSQLRoleReadImpl(db *DBConnection, d *schema.ResourceData) er
 	d.Set(roleSearchPathAttr, readSearchPath(roleConfig))
 	d.Set(roleAssumeRoleAttr, readAssumeRole(roleConfig))
 
-	statementTimeout, err := readStatementTimeout(roleConfig)
+	statementTimeout, err := readRoleTimeout(roleConfig, roleStatementTimeoutAttr)
 	if err != nil {
 		return err
 	}
 
 	d.Set(roleStatementTimeoutAttr, statementTimeout)
 
-	idleInTransactionSessionTimeout, err := readIdleInTransactionSessionTimeout(roleConfig)
+	idleInTransactionSessionTimeout, err := readRoleTimeout(roleConfig, roleIdleInTransactionSessionTimeoutAttr)
 	if err != nil {
 		return err
 	}
@@ -601,36 +599,19 @@ func readSearchPath(roleConfig pq.ByteaArray) []string {
 	return nil
 }
 
-// readIdleInTransactionSessionTimeout searches for an idle_in_transaction_session_timeout entry in the rolconfig array.
-// In case no such value is present, it returns nil.
-func readIdleInTransactionSessionTimeout(roleConfig pq.ByteaArray) (int, error) {
+// readRoleTimeout reads a time parameter of the role (rolconfig), in
+// milliseconds; 0 when it is not set.
+func readRoleTimeout(roleConfig pq.ByteaArray, name string) (int, error) {
 	for _, v := range roleConfig {
-		config := string(v)
-		if strings.HasPrefix(config, roleIdleInTransactionSessionTimeoutAttr) {
-			var result = strings.Split(strings.TrimPrefix(config, roleIdleInTransactionSessionTimeoutAttr+"="), ", ")
-			res, err := parsePgMilliseconds(result[0])
-			if err != nil {
-				return -1, fmt.Errorf("error reading %s: %w", strings.SplitN(config, "=", 2)[0], err)
-			}
-			return res, nil
+		value, found := strings.CutPrefix(string(v), name+"=")
+		if !found {
+			continue
 		}
-	}
-	return 0, nil
-}
-
-// readStatementTimeout searches for a statement_timeout entry in the rolconfig array.
-// In case no such value is present, it returns nil.
-func readStatementTimeout(roleConfig pq.ByteaArray) (int, error) {
-	for _, v := range roleConfig {
-		config := string(v)
-		if strings.HasPrefix(config, roleStatementTimeoutAttr) {
-			var result = strings.Split(strings.TrimPrefix(config, roleStatementTimeoutAttr+"="), ", ")
-			res, err := parsePgMilliseconds(result[0])
-			if err != nil {
-				return -1, fmt.Errorf("error reading %s: %w", strings.SplitN(config, "=", 2)[0], err)
-			}
-			return res, nil
+		res, err := parsePgMilliseconds(strings.Split(value, ", ")[0])
+		if err != nil {
+			return -1, fmt.Errorf("error reading %s: %w", name, err)
 		}
+		return res, nil
 	}
 	return 0, nil
 }
@@ -688,9 +669,7 @@ func readRolePassword(db *DBConnection, d *schema.ResourceData, roleCanLogin boo
 	}
 	// If the password isn't already in md5 format, but hashing the input
 	// matches the password in the database for the user, they are the same.
-	// MD5 is not used to protect the password here: it rebuilds the legacy
-	// "md5" + md5(password + role name) format PostgreSQL stored, only to
-	// compare it with pg_shadow. Nothing is stored or sent with it.
+	// MD5 only rebuilds PostgreSQL's legacy format to compare with pg_shadow.
 	if statePassword != "" && !strings.HasPrefix(statePassword, "md5") && !strings.HasPrefix(statePassword, "SCRAM-SHA-256") {
 		if strings.HasPrefix(rolePassword, "md5") {
 			hasher := md5.New()
@@ -1053,10 +1032,8 @@ func suppressSameValidUntil(_, old, new string, _ *schema.ResourceData) bool {
 	return ok && oldTime.Equal(newTime)
 }
 
-// keepValidUntilSpelling returns the configured valid_until when PostgreSQL
-// reads it as the same instant as rolvaliduntil (the configuration may be a
-// date or RFC 3339, PostgreSQL prints its own format), else rolvaliduntil.
-// PostgreSQL parses it: a value without an offset is in the session time zone.
+// keepValidUntilSpelling keeps the configured valid_until when PostgreSQL
+// parses it as the same instant as rolvaliduntil, which it prints its own way.
 func keepValidUntilSpelling(db *DBConnection, configured, current string) string {
 	if configured == "" || configured == current {
 		return current
@@ -1105,11 +1082,7 @@ func revokeRoles(txn *sql.Tx, d *schema.ResourceData) error {
 	if err != nil {
 		return fmt.Errorf("could not get roles list for role %s: %w", role, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	grantedRoles := []string{}
 	for rows.Next() {
@@ -1264,10 +1237,8 @@ func getWO(d *schema.ResourceData, attribute string) (string, bool) {
 }
 
 // customizeDiffRoleRoles makes an explicit `roles = []` revoke every
-// membership: roles is Computed (so that memberships granted elsewhere, e.g. by
-// postgresql_grant_role, are left alone when the attribute is not set), and
-// for a Computed attribute an empty set in the configuration would otherwise
-// keep the memberships of the state.
+// membership: roles is Computed (unset, memberships are left alone), and a
+// Computed attribute would otherwise keep the state for an empty set.
 func customizeDiffRoleRoles(_ context.Context, d *schema.ResourceDiff, _ any) error {
 	config := d.GetRawConfig()
 	if config.IsNull() || !config.IsKnown() || !config.Type().IsObjectType() ||
@@ -1304,11 +1275,7 @@ func roleDependentDatabases(db *DBConnection, role string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not list the databases depending on role %s: %w", role, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	var databases []string
 	for rows.Next() {

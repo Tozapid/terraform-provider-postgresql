@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
-	"sort"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -194,11 +192,7 @@ func dataSourcePostgreSQLRolesRead(db *DBConnection, d *schema.ResourceData) err
 	if err != nil {
 		return fmt.Errorf("could not list roles: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	roles := []any{}
 	var names []string
@@ -217,7 +211,6 @@ func dataSourcePostgreSQLRolesRead(db *DBConnection, d *schema.ResourceData) err
 	if err := d.Set("roles", roles); err != nil {
 		return fmt.Errorf("could not set roles: %w", err)
 	}
-	sort.Strings(names)
 	d.SetId(generateDataSourceID("roles", query, names))
 	return nil
 }

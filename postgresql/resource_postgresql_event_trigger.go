@@ -1,11 +1,11 @@
 package postgresql
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 
@@ -41,7 +41,7 @@ func resourcePostgreSQLEventTrigger() *schema.Resource {
 		Update: PGResourceFunc(resourcePostgreSQLEventTriggerUpdate),
 		Delete: PGResourceFunc(resourcePostgreSQLEventTriggerDelete),
 		Importer: &schema.ResourceImporter{
-			StateContext: importEventTrigger,
+			StateContext: schema.ImportStatePassthroughContext,
 		},
 
 		Schema: map[string]*schema.Schema{
@@ -292,9 +292,6 @@ func resourcePostgreSQLEventTriggerRead(db *DBConnection, d *schema.ResourceData
 // sameTags compares command tags as PostgreSQL does: case-insensitively, in
 // any order.
 func sameTags(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
 	norm := func(s []string) []string {
 		out := make([]string, len(s))
 		for i, v := range s {
@@ -303,13 +300,7 @@ func sameTags(a, b []string) bool {
 		sort.Strings(out)
 		return out
 	}
-	na, nb := norm(a), norm(b)
-	for i := range na {
-		if na[i] != nb[i] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(norm(a), norm(b))
 }
 
 // splitEventTriggerID reads "<database>.<name>": database names may not
@@ -320,14 +311,4 @@ func splitEventTriggerID(id string) (string, string, error) {
 		return "", "", fmt.Errorf("event trigger ID %q has not the expected format '<database>.<name>'", id)
 	}
 	return database, name, nil
-}
-
-func importEventTrigger(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-	database, name, err := splitEventTriggerID(d.Id())
-	if err != nil {
-		return nil, err
-	}
-	d.Set(eventTriggerDatabaseAttr, database)
-	d.Set(eventTriggerNameAttr, name)
-	return []*schema.ResourceData{d}, nil
 }

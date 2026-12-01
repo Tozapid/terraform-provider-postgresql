@@ -2,7 +2,6 @@ package postgresql
 
 import (
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -63,11 +62,7 @@ func dataSourcePostgreSQLDatabasesRead(db *DBConnection, d *schema.ResourceData)
 	if err != nil {
 		return fmt.Errorf("could not list databases: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	databases := []any{}
 	var names []string
@@ -165,11 +160,7 @@ JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	if err != nil {
 		return fmt.Errorf("could not list views: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("error closing rows: %v", err)
-		}
-	}()
+	defer closeRows(rows)
 
 	views := []any{}
 	var names []string
