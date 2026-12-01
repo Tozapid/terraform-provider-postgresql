@@ -252,8 +252,7 @@ resource "postgresql_role" "test_role" {
 			// Since PostgreSQL 16 the creator of a role is granted it
 			// (createrole_self_grant): the test makes no sense there.
 			if !db.featureSupported(featurePrivileges) || db.featureSupported(featureCreateRoleSelfGrant) {
-				t.Skipf("needs PostgreSQL %s and not %s, server is %s",
-					featureVersions(featurePrivileges), featureVersions(featureCreateRoleSelfGrant), db.version)
+				t.Skipf("needs PostgreSQL <16.0.0, server is %s", db.version)
 			}
 		},
 		Providers:    testAccProviders,
