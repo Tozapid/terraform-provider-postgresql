@@ -63,14 +63,36 @@ resource "postgresql_grant" "some_tables" {
   privileges  = ["SELECT", "UPDATE"]
 }
 
+# Not the role of all_tables either: its REVOKE ALL on the tables takes the
+# column privileges too. Two column grants: the import needs the privilege.
 resource "postgresql_grant" "columns" {
   database    = %[2]q
-  role        = postgresql_role.app.name
+  role        = postgresql_role.other.name
   schema      = "test_schema"
   object_type = "column"
   objects     = ["other_table"]
   columns     = ["val"]
   privileges  = ["INSERT"]
+}
+
+resource "postgresql_grant" "columns_update" {
+  database    = %[2]q
+  role        = postgresql_role.other.name
+  schema      = "test_schema"
+  object_type = "column"
+  objects     = ["other_table"]
+  columns     = ["test_column_two"]
+  privileges  = ["UPDATE"]
+}
+
+resource "postgresql_grant" "columns_select" {
+  database    = %[2]q
+  role        = postgresql_role.other.name
+  schema      = "test_schema"
+  object_type = "column"
+  objects     = ["other_table"]
+  columns     = ["val", "test_column_one"]
+  privileges  = ["SELECT"]
 }
 
 resource "postgresql_grant" "sequences" {
@@ -109,7 +131,22 @@ resource "postgresql_grant" "functions" {
 			importStep("schema", prefix+"schema|test_schema"),
 			importStep("all_tables", prefix+"table|test_schema"),
 			importStep("some_tables", role+"_other|"+dbName+"|table|test_schema|test_table"),
-			importStep("columns", prefix+"column|test_schema|other_table|val"),
+			importStep("columns", role+"_other|"+dbName+"|column|test_schema|other_table|val|INSERT"),
+			{
+				ResourceName:  "postgresql_grant.columns",
+				ImportState:   true,
+				ImportStateId: role + "_other|" + dbName + "|column|test_schema|other_table|val",
+				ExpectError:   regexp.MustCompile(`several privileges on these columns`),
+			},
+			// The privilege in the ID, in any case.
+			{
+				ResourceName:      "postgresql_grant.columns_select",
+				ImportState:       true,
+				ImportStateId:     role + "_other|" + dbName + "|column|test_schema|other_table|val,test_column_one|select",
+				ImportStateVerify: true,
+			},
+			// The only privilege on test_column_two: found by the import.
+			importStep("columns_update", role+"_other|"+dbName+"|column|test_schema|other_table|test_column_two"),
 			importStep("sequences", prefix+"sequence|test_schema"),
 			importStep("functions", prefix+"function|test_schema"),
 			{

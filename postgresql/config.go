@@ -2,11 +2,14 @@ package postgresql
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -194,22 +197,22 @@ type Config struct {
 	Password         string
 	DatabaseUsername string
 	// Role the connections act as (SET ROLE), e.g. a NOLOGIN group role.
-	Role                            string
-	Superuser                       bool
-	SSLMode                         string
-	ApplicationName                 string
-	Timeout                         int
-	ConnectTimeoutSec               int
-	MaxConnRetries                  int
-	ConnectionRetryTimeoutSeconds   int
-	ConnMaxLifetimeSeconds          int
-	MaxConns                        int
-	ExpectedVersion                 semver.Version
-	SSLClientCert                   *ClientCertificateConfig
-	SSLRootCertPath                 string
+	Role                          string
+	Superuser                     bool
+	SSLMode                       string
+	ApplicationName               string
+	Timeout                       int
+	ConnectTimeoutSec             int
+	MaxConnRetries                int
+	ConnectionRetryTimeoutSeconds int
+	ConnMaxLifetimeSeconds        int
+	MaxConns                      int
+	ExpectedVersion               semver.Version
+	SSLClientCert                 *ClientCertificateConfig
+	SSLRootCertPath               string
 	// SSLInline: SSLClientCert and SSLRootCertPath hold the PEM data, not
 	// file paths (see inlineSSLFiles).
-	SSLInline bool
+	SSLInline                       bool
 	GCPIAMImpersonateServiceAccount string
 }
 
@@ -523,38 +526,70 @@ func isPEM(value string) bool {
 	return strings.Contains(value, "-----BEGIN ")
 }
 
-// inlineSSLFiles sets config.SSLInline when the client certificate is inline
-// (clientcert.sslinline) or sslrootcert is the PEM data itself. lib/pq then
-// takes all three as data: the ones given as file paths are read here
-// (cyrilgdn/terraform-provider-postgresql#253).
+// inlineSSLFiles lets sslrootcert be the PEM data itself
+// (cyrilgdn/terraform-provider-postgresql#253). lib/pq takes sslcert, sslkey
+// and sslrootcert all as data (sslinline, which needs a client certificate)
+// or all as paths:
+//   - inline client certificate (clientcert.sslinline): sslrootcert given as
+//     a path is read, all go as data;
+//   - otherwise sslrootcert given as data is written to a file (writeCAFile),
+//     all go as paths.
 func inlineSSLFiles(config *Config) error {
-	clientInline := config.SSLClientCert != nil && config.SSLClientCert.SSLInline
-	if !clientInline && !isPEM(config.SSLRootCertPath) {
+	if config.SSLClientCert != nil && config.SSLClientCert.SSLInline {
+		config.SSLInline = true
+		if config.SSLRootCertPath != "" && !isPEM(config.SSLRootCertPath) {
+			data, err := os.ReadFile(config.SSLRootCertPath)
+			if err != nil {
+				return fmt.Errorf("could not read sslrootcert: %w", err)
+			}
+			config.SSLRootCertPath = string(data)
+		}
 		return nil
 	}
-	config.SSLInline = true
-
-	read := func(attribute string, value *string) error {
-		if *value == "" || isPEM(*value) {
-			return nil
-		}
-		data, err := os.ReadFile(*value)
+	if isPEM(config.SSLRootCertPath) {
+		path, err := writeCAFile(config.SSLRootCertPath)
 		if err != nil {
-			return fmt.Errorf("could not read %s: %w", attribute, err)
+			return fmt.Errorf("could not write sslrootcert to a file: %w", err)
 		}
-		*value = string(data)
-		return nil
-	}
-	if err := read("sslrootcert", &config.SSLRootCertPath); err != nil {
-		return err
-	}
-	if config.SSLClientCert != nil && !clientInline {
-		if err := read("clientcert.cert", &config.SSLClientCert.CertificatePath); err != nil {
-			return err
-		}
-		if err := read("clientcert.key", &config.SSLClientCert.KeyPath); err != nil {
-			return err
-		}
+		config.SSLRootCertPath = path
 	}
 	return nil
+}
+
+// writeCAFile writes PEM data to a file of the user's cache directory named
+// by its hash, and returns its path: the same data, the same file, so runs do
+// not pile up files. A file there with other data is replaced.
+func writeCAFile(data string) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "terraform-provider-postgresql")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(data))
+	path := filepath.Join(dir, "sslrootcert-"+hex.EncodeToString(sum[:8])+".pem")
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == data {
+		return path, nil
+	}
+	// Written aside and renamed: a concurrent reader sees the whole file.
+	tmp, err := os.CreateTemp(dir, "sslrootcert-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	if _, err := tmp.WriteString(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return path, nil
 }

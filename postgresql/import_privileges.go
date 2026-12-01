@@ -3,20 +3,23 @@ package postgresql
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/lib/pq"
 )
 
 // The IDs of postgresql_grant and postgresql_default_privileges join their
 // attributes with "_", which role, database and schema names may contain too:
 // they cannot be split back. Their import IDs use "|" instead:
 //
-//	postgresql_grant:              role|database|object_type[|schema[|objects[|columns]]]
+//	postgresql_grant:              role|database|object_type[|schema[|objects[|columns[|privilege]]]]
 //	postgresql_default_privileges: role|database|owner|object_type[|schema]
 //
-// objects and columns are comma-separated. The privileges are read from
+// objects and columns are comma-separated. privilege is only for a column
+// grant (one privilege each) whose columns have several. The privileges are read from
 // PostgreSQL; with_grant_option is not, it is false after the import.
 
 func splitImportID(id string, minParts, maxParts int, format string) ([]string, error) {
@@ -56,12 +59,12 @@ func setAll(d *schema.ResourceData, values map[string]any) error {
 }
 
 func importPostgreSQLGrant(_ context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
-	const format = "role|database|object_type[|schema[|objects[|columns]]]"
-	parts, err := splitImportID(d.Id(), 3, 6, format)
+	const format = "role|database|object_type[|schema[|objects[|columns[|privilege]]]]"
+	parts, err := splitImportID(d.Id(), 3, 7, format)
 	if err != nil {
 		return nil, err
 	}
-	role, database, objectType, pgSchema, objects, columns := parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+	role, database, objectType, pgSchema, objects, columns, privilege := parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
 
 	if !slices.Contains(allowedObjectTypes, objectType) {
 		return nil, fmt.Errorf("object_type %q is not one of %s", objectType, strings.Join(allowedObjectTypes, ", "))
@@ -74,8 +77,10 @@ func importPostgreSQLGrant(_ context.Context, d *schema.ResourceData, meta any) 
 		return nil, fmt.Errorf("object_type %s needs a schema (%s)", objectType, format)
 	case (objectType == "foreign_data_wrapper" || objectType == "foreign_server" || objectType == "column") && objects == "":
 		return nil, fmt.Errorf("object_type %s needs objects (%s)", objectType, format)
-	case objectType == "column" && columns == "":
-		return nil, fmt.Errorf("object_type column needs columns (%s)", format)
+	case objectType == "column" && (columns == "" || strings.Contains(objects, ",")):
+		return nil, fmt.Errorf("object_type column needs one table and columns (%s)", format)
+	case objectType != "column" && privilege != "":
+		return nil, fmt.Errorf("only object_type column takes a privilege (%s)", format)
 	}
 
 	if err := setAll(d, map[string]any{
@@ -93,6 +98,15 @@ func importPostgreSQLGrant(_ context.Context, d *schema.ResourceData, meta any) 
 	db, err := meta.(*Client).Connect()
 	if err != nil {
 		return nil, err
+	}
+	if objectType == "column" {
+		// The read of a column grant checks the privilege of the state.
+		if privilege, err = columnPrivilegeToImport(db, role, database, pgSchema, objects, splitList(columns), privilege); err != nil {
+			return nil, err
+		}
+		if err := d.Set("privileges", []any{privilege}); err != nil {
+			return nil, err
+		}
 	}
 	if err := resourcePostgreSQLGrantRead(db, d); err != nil {
 		return nil, err
@@ -145,4 +159,64 @@ func importPostgreSQLDefaultPrivileges(_ context.Context, d *schema.ResourceData
 	}
 	d.SetId(generateDefaultPrivilegesID(d))
 	return []*schema.ResourceData{d}, nil
+}
+
+// columnPrivilegeToImport returns the privilege of a column grant: the one
+// asked, or the only one role has on the columns.
+func columnPrivilegeToImport(db *DBConnection, role, database, pgSchema, table string, columns []any, asked string) (string, error) {
+	txn, err := startTransaction(db.client, database)
+	if err != nil {
+		return "", err
+	}
+	defer deferredRollback(txn)
+
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.(string)
+	}
+	rows, err := txn.Query(`
+SELECT DISTINCT p.privilege_type
+FROM (
+    SELECT (pg_catalog.aclexplode(a.attacl)).*
+    FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $2 AND c.relname = $3 AND a.attname = ANY($4) AND a.attacl IS NOT NULL
+) p
+JOIN pg_catalog.pg_roles r ON r.oid = p.grantee
+WHERE r.rolname = $1
+ORDER BY 1`, role, pgSchema, table, pq.Array(names))
+	if err != nil {
+		return "", fmt.Errorf("could not read the column privileges of %s: %w", role, err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			log.Printf("error closing rows: %v", err)
+		}
+	}()
+	var found []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return "", err
+		}
+		found = append(found, p)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+
+	switch {
+	case asked != "":
+		if !slices.Contains(found, strings.ToUpper(asked)) {
+			return "", fmt.Errorf("role %s has no %s privilege on these columns of %s.%s (it has: %v)", role, strings.ToUpper(asked), pgSchema, table, found)
+		}
+		return strings.ToUpper(asked), nil
+	case len(found) == 1:
+		return found[0], nil
+	case len(found) == 0:
+		return "", fmt.Errorf("role %s has no privilege to import on these columns of %s.%s", role, pgSchema, table)
+	default:
+		return "", fmt.Errorf("role %s has several privileges on these columns of %s.%s (%v): add the one to import at the end of the ID, |%s", role, pgSchema, table, found, found[0])
+	}
 }

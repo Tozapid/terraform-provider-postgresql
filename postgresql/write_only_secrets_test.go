@@ -107,7 +107,7 @@ resource "postgresql_user_mapping" "wo" {
 			},
 			{
 				// A new value without a new version: not applied.
-				Config:   config(`{ user = "admin" }`, `password_wo = "tf-ignored-secret"
+				Config: config(`{ user = "admin" }`, `password_wo = "tf-ignored-secret"
   password_wo_version = "1"`),
 				PlanOnly: true,
 			},
@@ -138,6 +138,7 @@ func TestAccPostgresqlSubscription_ConnInfoWO(t *testing.T) {
 	dbNameSub, _ := getTestDBNames(dbSuffixSub)
 	conninfo := getConnInfo(t, dbNamePub)
 	password := getTestConfig(t).Password
+	var firstOID uint32
 
 	config := func(version string) string {
 		return fmt.Sprintf(`
@@ -176,19 +177,45 @@ resource "postgresql_subscription" "sub" {
 				Config: config("1"),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckPostgresqlSubscriptionExists("postgresql_subscription.sub"),
+					testAccCheckSubscriptionOID(dbNameSub, "tf_tests_wo_subscription", &firstOID, true),
 					resource.TestCheckNoResourceAttr("postgresql_subscription.sub", "conninfo"),
 					testAccCheckNoSecretInState("password="+password),
 				),
 			},
 			{
-				// A new version recreates it, as a new conninfo does.
+				// A new version recreates it, as a new conninfo does: another
+				// OID. Not checked for streaming: the walsender of the new one
+				// may not be up yet.
 				Config: config("2"),
 				Check: resource.ComposeTestCheckFunc(
-					testAccCheckPostgresqlSubscriptionExists("postgresql_subscription.sub"),
+					testAccCheckSubscriptionOID(dbNameSub, "tf_tests_wo_subscription", &firstOID, false),
 					testAccCheckNoSecretInState("password="+password),
 				),
 			},
 		},
 	})
 	coolDown()
+}
+
+// testAccCheckSubscriptionOID saves the OID of the subscription in oid
+// (save), or checks that it is another one now.
+func testAccCheckSubscriptionOID(database, name string, oid *uint32, save bool) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		client := testAccProvider.Meta().(*Client)
+		txn, err := startTransaction(client, database)
+		if err != nil {
+			return err
+		}
+		defer deferredRollback(txn)
+		var current uint32
+		if err := txn.QueryRow("SELECT oid FROM pg_catalog.pg_subscription WHERE subname = $1", name).Scan(&current); err != nil {
+			return fmt.Errorf("subscription %s: %w", name, err)
+		}
+		if save {
+			*oid = current
+		} else if current == *oid {
+			return fmt.Errorf("subscription %s was not recreated (OID %d)", name, current)
+		}
+		return nil
+	}
 }

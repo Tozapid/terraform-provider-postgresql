@@ -158,7 +158,7 @@ The following arguments are supported:
 
 * `scheme` - (Optional) The driver to use. Valid values are:
   * `postgres`: Default value, use [`lib/pq`][libpq]
-  * `awspostgres`: Use [GoCloud](#gocloud) for AWS
+  * `awspostgres`: Use [GoCloud](#gocloud) for AWS; with `sslmode` set, [`lib/pq`][libpq] with that mode instead (see [AWS](#aws))
   * `gcppostgres`: Use [GoCloud](#gocloud) for GCP
 * `host` - (Required) The address for the postgresql server connection, see [GoCloud](#gocloud) for specific format.
 * `port` - (Optional) The port for the postgresql server connection. The default is `5432`.
@@ -185,7 +185,11 @@ The following arguments are supported:
   * `cert` - (Required) - The SSL client certificate file path. The file must contain PEM encoded data.
   * `key` - (Required) - The SSL client certificate private key file path. The file must contain PEM encoded data.
   * `sslinline` - (Optional) - If set to `true`, arguments accept inline ssl cert and key rather than a filename. Defaults to `false`.
-* `sslrootcert` - (Optional) - The SSL server root certificate file path. The file must contain PEM encoded data.
+* `sslrootcert` - (Optional) - The SSL server root certificate: the path of a file of PEM encoded data, or the PEM
+  data itself (`-----BEGIN CERTIFICATE-----...`), e.g. the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+  read from a variable or a secret, with no file on the machine running Terraform. The data is written to a file of
+  the user's cache directory (`terraform-provider-postgresql/`, readable by the user only) named by its hash, unless
+  `clientcert.sslinline` is `true`: then it is passed inline too (and a file path is read).
 * `connect_timeout` - (Optional) Maximum wait for connection, in seconds. The
   default is `180s`.  Zero or not specified means wait indefinitely.
 * `max_conn_retries` - (Optional) Maximum number of connection retries. Zero
@@ -227,6 +231,24 @@ provider "postgresql" {
   username = "postgres"
   port     = 5432
   password = "test1234"
+
+  superuser = false
+}
+```
+
+GoCloud always verifies the server certificate against the RDS CA bundle and the RDS host name, and does not take
+`sslmode`, `sslrootcert` or `connect_timeout`. With `sslmode` set, the provider connects with [`lib/pq`][libpq] in that
+mode instead, e.g. `require` through a tunnel or a host name of your own (a CNAME), where the RDS host name does not
+match, or `verify-full` with the CA bundle in `sslrootcert`:
+
+```hcl
+provider "postgresql" {
+  scheme      = "awspostgres"
+  host        = "db.example.com"
+  username    = "postgres"
+  password    = var.password
+  sslmode     = "verify-full"
+  sslrootcert = data.http.rds_ca_bundle.response_body # or file("global-bundle.pem")
 
   superuser = false
 }
