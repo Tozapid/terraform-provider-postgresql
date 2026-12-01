@@ -14,7 +14,7 @@ func TestAccPostgresqlDatabase_TerminateConnections(t *testing.T) {
 	skipIfNotAcc(t)
 	testAccPreCheck(t)
 
-	dbSuffix, teardown := setupTestDatabase(t, true, false)
+	dbSuffix, teardown := setupTestDatabase(t, true, true)
 	defer teardown()
 	dbName, _ := getTestDBNames(dbSuffix)
 
