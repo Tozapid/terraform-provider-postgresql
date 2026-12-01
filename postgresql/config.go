@@ -45,6 +45,7 @@ const (
 	featurePrivilegesOnSchemas
 	featureForceDropDatabase
 	featurePid
+	featureBackendType
 	featurePublishViaRoot
 	featurePublicationSchemas
 	featureEventTrigger
@@ -110,6 +111,9 @@ var (
 		// Column procpid was replaced by pid in pg_stat_activity
 		// for Postgresql >= 9.2 and above
 		featurePid: semver.MustParseRange(">=9.2.0"),
+
+		// pg_stat_activity.backend_type and the role pg_signal_backend
+		featureBackendType: semver.MustParseRange(">=10.0.0"),
 
 		// attribute publish_via_partition_root for partition is supported
 		featurePublishViaRoot: semver.MustParseRange(">=13.0.0"),
