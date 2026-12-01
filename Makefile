@@ -1,6 +1,5 @@
 TEST?=$$(go list ./...)
 GOFMT_FILES?=$$(find . -name '*.go')
-PKG_NAME=postgresql
 
 default: build
 
@@ -20,13 +19,7 @@ testacc: fmtcheck
 	@sh -c "'$(CURDIR)/tests/testacc_full.sh'"
 
 vet:
-	@echo "go vet ."
-	@go vet $$(go list ./...) ; if [ $$? -eq 1 ]; then \
-		echo ""; \
-		echo "Vet found suspicious constructs. Please check the reported constructs"; \
-		echo "and fix them if necessary before submitting the code for review."; \
-		exit 1; \
-	fi
+	go vet ./...
 
 fmt:
 	gofmt -w $(GOFMT_FILES)

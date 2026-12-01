@@ -24,6 +24,11 @@ func closeDB(t *testing.T, db *sql.DB) {
 	}
 }
 
+// featureVersions returns the PostgreSQL versions with a feature, e.g. ">=11.0.0".
+func featureVersions(name featureName) string {
+	return featureSupported[name].text
+}
+
 // Can be used in a PreCheck function to disable test based on feature.
 func testCheckCompatibleVersion(t *testing.T, feature featureName) {
 	db, err := testAccConnect()

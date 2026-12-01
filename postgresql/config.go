@@ -72,11 +72,6 @@ func newVersionRange(text string) versionRange {
 	return versionRange{check: semver.MustParseRange(text), text: text}
 }
 
-// featureVersions returns the PostgreSQL versions with a feature, e.g. ">=11.0.0".
-func featureVersions(name featureName) string {
-	return featureSupported[name].text
-}
-
 var (
 	dbRegistryLock sync.Mutex
 	dbRegistry     map[string]*DBConnection = make(map[string]*DBConnection, 1)
