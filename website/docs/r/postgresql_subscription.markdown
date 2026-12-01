@@ -24,13 +24,22 @@ resource "postgresql_subscription" "subscription" {
 ## Argument Reference
 
 - `name` - (Required) The name of the publication.
-- `conninfo` - (Required) The connection string to the publisher. It should follow the [keyword/value format](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING)
+- `conninfo` - (Optional, sensitive) The connection string to the publisher. It should follow the [keyword/value format](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING).
+  It is stored in the state, password included: see `conninfo_wo`. One of `conninfo` and `conninfo_wo` is required;
+  a change recreates the subscription.
+- `conninfo_wo` - (Optional, write-only, Terraform 1.11+) The connection string, never stored in the plan or the
+  state. Requires `conninfo_wo_version`.
+- `conninfo_wo_version` - (Optional) Version of `conninfo_wo`: a change recreates the subscription with the new
+  connection string, as a change of `conninfo` does. Requires `conninfo_wo`.
 - `publications` - (Required) Names of the publications on the publisher to subscribe to
 - `database` - (Optional) Which database to create the subscription on. Defaults to provider database.
 - `create_slot` - (Optional) Specifies whether the command should create the replication slot on the publisher. Default behavior is true
 - `slot_name` - (Optional) Name of the replication slot to use. The default behavior is to use the name of the subscription for the slot name
 - `comment` - (Optional) The comment of the subscription (`COMMENT ON`). When it is not set, the comment is left
   as it is, including one set outside of Terraform; an empty string removes it.
+
+A subscription imported and then managed with `conninfo_wo` is recreated by the first apply: the imported state has
+`conninfo` and no `conninfo_wo_version`.
 
 ## Postgres documentation
 

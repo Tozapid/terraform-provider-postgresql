@@ -37,12 +37,30 @@ func resourcePostgreSQLSubscription() *schema.Resource {
 				Description: "Sets the database to add the subscription for",
 			},
 			"conninfo": {
-				Type:         schema.TypeString,
-				Required:     true,
-				ForceNew:     true,
-				Sensitive:    true,
-				Description:  "The connection string to the publisher. It should follow the keyword/value format (https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING)",
-				ValidateFunc: validation.StringIsNotEmpty,
+				Type:          schema.TypeString,
+				Optional:      true,
+				ForceNew:      true,
+				Sensitive:     true,
+				ConflictsWith: []string{"conninfo_wo", "conninfo_wo_version"},
+				Description:   "The connection string to the publisher. It should follow the keyword/value format (https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING). Stored in the state; see conninfo_wo. One of conninfo and conninfo_wo is required.",
+				ValidateFunc:  validation.StringIsNotEmpty,
+			},
+			"conninfo_wo": {
+				Type:          schema.TypeString,
+				Optional:      true,
+				Sensitive:     true,
+				WriteOnly:     true,
+				ConflictsWith: []string{"conninfo"},
+				RequiredWith:  []string{"conninfo_wo_version"},
+				Description:   "The connection string to the publisher, not stored in the state (write-only, Terraform 1.11+). Change conninfo_wo_version to apply a new value.",
+			},
+			"conninfo_wo_version": {
+				Type:          schema.TypeString,
+				Optional:      true,
+				ForceNew:      true,
+				ConflictsWith: []string{"conninfo"},
+				RequiredWith:  []string{"conninfo_wo"},
+				Description:   "Version of conninfo_wo: a change recreates the subscription with the new connection string, as a change of conninfo does.",
 			},
 			"publications": {
 				Type:        schema.TypeSet,
@@ -149,11 +167,9 @@ func resourcePostgreSQLSubscriptionReadImpl(db *DBConnection, d *schema.Resource
 
 	if err != nil {
 		// we already checked that the subscription exists
-		connInfo, err := getConnInfoForSubscription(d)
-		if err != nil {
-			return fmt.Errorf("could not get conninfo: %w", err)
+		if !subscriptionConnInfoWriteOnly(d) {
+			d.Set("conninfo", d.Get("conninfo").(string))
 		}
-		d.Set("conninfo", connInfo)
 
 		setPublications, ok := d.GetOk("publications")
 		if !ok {
@@ -162,7 +178,11 @@ func resourcePostgreSQLSubscriptionReadImpl(db *DBConnection, d *schema.Resource
 		publications := setPublications.(*schema.Set).List()
 		d.Set("publications", publications)
 	} else {
-		d.Set("conninfo", connInfo)
+		// subconninfo holds the password: kept out of the state with
+		// conninfo_wo.
+		if !subscriptionConnInfoWriteOnly(d) {
+			d.Set("conninfo", connInfo)
+		}
 		d.Set("publications", publications)
 	}
 	d.Set("name", subName)
@@ -308,12 +328,20 @@ func getPublicationsForSubscription(d *schema.ResourceData) (string, error) {
 }
 
 func getConnInfoForSubscription(d *schema.ResourceData) (string, error) {
-	var connInfo string
+	if connInfo, ok := getWO(d, "conninfo_wo"); ok {
+		return connInfo, nil
+	}
 	setConnInfo, ok := d.GetOk("conninfo")
 	if !ok {
-		return connInfo, fmt.Errorf("attribute conninfo is not set")
+		return "", fmt.Errorf("one of conninfo and conninfo_wo must be set")
 	}
 	return setConnInfo.(string), nil
+}
+
+// subscriptionConnInfoWriteOnly tells whether the connection string comes
+// from conninfo_wo: it is then never read into the state.
+func subscriptionConnInfoWriteOnly(d *schema.ResourceData) bool {
+	return d.Get("conninfo_wo_version").(string) != ""
 }
 
 func generateSubscriptionID(d *schema.ResourceData, databaseName string) string {

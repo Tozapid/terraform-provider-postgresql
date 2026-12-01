@@ -63,3 +63,19 @@ resource "postgresql_default_privileges" "revoke_public" {
   privileges  = []
 }
 ```
+
+## Import
+
+The import ID joins the attributes with `|` (role, database and schema names may contain the `_` of the ID):
+
+```text
+role|database|owner|object_type[|schema]
+```
+
+Without a schema, the default privileges of the whole database. The privileges are read from PostgreSQL.
+`with_grant_option` is not: it is `false` after the import. An import of default privileges that do not exist fails.
+
+```shell
+$ terraform import postgresql_default_privileges.tables 'app_ro|app|app_owner|table|public'
+$ terraform import postgresql_default_privileges.sequences 'app_ro|app|app_owner|sequence'
+```

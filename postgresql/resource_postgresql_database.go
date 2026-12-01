@@ -673,8 +673,30 @@ func terminateBConnections(db *DBConnection, dbName string) error {
 	if db.featureSupported(featurePid) {
 		pid = "pid"
 	}
-	terminateSql = fmt.Sprintf("SELECT pg_terminate_backend(%s) FROM pg_stat_activity WHERE datname = '%s' AND %s <> pg_backend_pid()", pid, dbName, pid)
-	if _, err := db.Exec(terminateSql); err != nil {
+	// Only the client connections the user may terminate: pg_terminate_backend
+	// of any other one fails the whole statement. Background processes (e.g.
+	// an autovacuum worker, which DROP DATABASE stops itself) and, without
+	// superuser, the connections of superusers and of roles the user has not
+	// the privileges of (nor pg_signal_backend) are left; DROP DATABASE then
+	// says which database is still in use.
+	filters := []string{"a.datname = $1", fmt.Sprintf("a.%[1]s <> pg_catalog.pg_backend_pid()", pid)}
+	if db.featureSupported(featureBackendType) {
+		filters = append(filters, "a.backend_type = 'client backend'")
+	}
+	signalBackend := "false"
+	if db.featureSupported(featureBackendType) {
+		signalBackend = "pg_catalog.pg_has_role('pg_signal_backend', 'USAGE')"
+	}
+	filters = append(filters, fmt.Sprintf(`(
+		(SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user)
+		OR (NOT COALESCE((SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.oid = a.usesysid), true)
+			AND (pg_catalog.pg_has_role(a.usesysid, 'USAGE') OR %s))
+	)`, signalBackend))
+	terminateSql = fmt.Sprintf(
+		"SELECT pg_catalog.pg_terminate_backend(a.%s) FROM pg_catalog.pg_stat_activity a WHERE %s",
+		pid, strings.Join(filters, " AND "),
+	)
+	if _, err := db.Exec(terminateSql, dbName); err != nil {
 		return fmt.Errorf("error terminating database connections: %w", err)
 	}
 

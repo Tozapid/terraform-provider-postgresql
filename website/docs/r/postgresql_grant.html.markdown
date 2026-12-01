@@ -67,3 +67,26 @@ resource "postgresql_grant" "revoke_public" {
   privileges  = []
 }
 ```
+
+## Import
+
+The ID of a grant joins its attributes with `_`, which role, database and schema names may contain too, so it is
+not used to import. The import ID joins them with `|` instead:
+
+```text
+role|database|object_type[|schema[|objects[|columns[|privilege]]]]
+```
+
+`objects` and `columns` are comma-separated; the schema is empty for `database`, `foreign_data_wrapper` and
+`foreign_server`. The privileges are read from PostgreSQL. `with_grant_option` is not: it is `false` after the import.
+A column grant has one privilege: when the role has several on these columns, add the one to import.
+
+```shell
+$ terraform import postgresql_grant.connect 'app_ro|app|database'
+$ terraform import postgresql_grant.tables 'app_ro|app|table|public'
+$ terraform import postgresql_grant.some_tables 'app_ro|app|table|public|orders,invoices'
+$ terraform import postgresql_grant.server 'app_ro|app|foreign_server||remote'
+$ terraform import postgresql_grant.columns 'app_ro|app|column|public|orders|id,total|SELECT'
+```
+
+An import of a grant the role does not have fails.

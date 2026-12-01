@@ -2,10 +2,14 @@ package postgresql
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +45,7 @@ const (
 	featurePrivilegesOnSchemas
 	featureForceDropDatabase
 	featurePid
+	featureBackendType
 	featurePublishViaRoot
 	featurePublicationSchemas
 	featureEventTrigger
@@ -106,6 +111,9 @@ var (
 		// Column procpid was replaced by pid in pg_stat_activity
 		// for Postgresql >= 9.2 and above
 		featurePid: semver.MustParseRange(">=9.2.0"),
+
+		// pg_stat_activity.backend_type and the role pg_signal_backend
+		featureBackendType: semver.MustParseRange(">=10.0.0"),
 
 		// attribute publish_via_partition_root for partition is supported
 		featurePublishViaRoot: semver.MustParseRange(">=13.0.0"),
@@ -193,19 +201,22 @@ type Config struct {
 	Password         string
 	DatabaseUsername string
 	// Role the connections act as (SET ROLE), e.g. a NOLOGIN group role.
-	Role                            string
-	Superuser                       bool
-	SSLMode                         string
-	ApplicationName                 string
-	Timeout                         int
-	ConnectTimeoutSec               int
-	MaxConnRetries                  int
-	ConnectionRetryTimeoutSeconds   int
-	ConnMaxLifetimeSeconds          int
-	MaxConns                        int
-	ExpectedVersion                 semver.Version
-	SSLClientCert                   *ClientCertificateConfig
-	SSLRootCertPath                 string
+	Role                          string
+	Superuser                     bool
+	SSLMode                       string
+	ApplicationName               string
+	Timeout                       int
+	ConnectTimeoutSec             int
+	MaxConnRetries                int
+	ConnectionRetryTimeoutSeconds int
+	ConnMaxLifetimeSeconds        int
+	MaxConns                      int
+	ExpectedVersion               semver.Version
+	SSLClientCert                 *ClientCertificateConfig
+	SSLRootCertPath               string
+	// SSLInline: SSLClientCert and SSLRootCertPath hold the PEM data, not
+	// file paths (see inlineSSLFiles).
+	SSLInline                       bool
 	GCPIAMImpersonateServiceAccount string
 }
 
@@ -238,12 +249,22 @@ func (c *Config) featureSupported(name featureName) bool {
 	return fn(c.ExpectedVersion)
 }
 
+// usesLibPQ tells whether the connections go through lib/pq itself, which
+// applies sslmode, sslrootcert and connect_timeout. With scheme awspostgres
+// and no sslmode, GoCloud opens them: it always verifies the server against
+// the RDS CA bundle and rejects these parameters. An explicit sslmode is
+// honored instead (cyrilgdn/terraform-provider-postgresql#343): e.g. require
+// through a tunnel or a CNAME, where the RDS host name does not match.
+func (c *Config) usesLibPQ() bool {
+	return c.Scheme == "postgres" || (c.Scheme == "awspostgres" && c.SSLMode != "")
+}
+
 func (c *Config) connParams() []string {
 	params := map[string]string{}
 
 	// sslmode and connect_timeout are not allowed with gocloud
 	// (TLS is provided by gocloud directly)
-	if c.Scheme == "postgres" {
+	if c.usesLibPQ() {
 		params["sslmode"] = c.SSLMode
 		params["connect_timeout"] = strconv.Itoa(c.ConnectTimeoutSec)
 	}
@@ -254,13 +275,16 @@ func (c *Config) connParams() []string {
 	if c.SSLClientCert != nil {
 		params["sslcert"] = c.SSLClientCert.CertificatePath
 		params["sslkey"] = c.SSLClientCert.KeyPath
-		if c.SSLClientCert.SSLInline {
-			params["sslinline"] = strconv.FormatBool(c.SSLClientCert.SSLInline)
-		}
 	}
 
 	if c.SSLRootCertPath != "" {
 		params["sslrootcert"] = c.SSLRootCertPath
+	}
+
+	// lib/pq reads sslcert, sslkey and sslrootcert all as contents or all as
+	// paths: inlineSSLFiles makes them alike.
+	if c.SSLInline {
+		params["sslinline"] = "true"
 	}
 
 	// Every connection of the pool acts as the role from its start, as
@@ -285,9 +309,13 @@ func (c *Config) connStr(database string) string {
 		host = strings.ReplaceAll(host, ":", "/")
 	}
 
+	scheme := c.Scheme
+	if c.usesLibPQ() {
+		scheme = "postgres"
+	}
 	connStr := fmt.Sprintf(
 		"%s://%s:%s@%s:%d/%s?%s",
-		c.Scheme,
+		scheme,
 		url.PathEscape(c.Username),
 		url.PathEscape(c.Password),
 		host,
@@ -378,7 +406,7 @@ func (c *Client) connectWithRetry(ctx context.Context, postgresDriverName, dsn s
 
 	connectRetryTimeout := time.Duration(c.config.ConnectionRetryTimeoutSeconds) * time.Second
 	retryError := retry.RetryContext(ctx, connectRetryTimeout, func() *retry.RetryError {
-		if c.config.Scheme == "postgres" {
+		if c.config.usesLibPQ() {
 			db, err = sql.Open(postgresDriverName, dsn)
 		} else if c.config.Scheme == "gcppostgres" && c.config.GCPIAMImpersonateServiceAccount != "" {
 			db, err = openImpersonatedGCPDBConnection(ctx, dsn, c.config.GCPIAMImpersonateServiceAccount)
@@ -495,4 +523,77 @@ func maskPassword(message, password string) string {
 // spaces separate the options.
 func escapeConnOption(value string) string {
 	return strings.NewReplacer(`\`, `\\`, " ", `\ `).Replace(value)
+}
+
+// isPEM tells a PEM value (the data) from a file path.
+func isPEM(value string) bool {
+	return strings.Contains(value, "-----BEGIN ")
+}
+
+// inlineSSLFiles lets sslrootcert be the PEM data itself
+// (cyrilgdn/terraform-provider-postgresql#253). lib/pq takes sslcert, sslkey
+// and sslrootcert all as data (sslinline, which needs a client certificate)
+// or all as paths:
+//   - inline client certificate (clientcert.sslinline): sslrootcert given as
+//     a path is read, all go as data;
+//   - otherwise sslrootcert given as data is written to a file (writeCAFile),
+//     all go as paths.
+func inlineSSLFiles(config *Config) error {
+	if config.SSLClientCert != nil && config.SSLClientCert.SSLInline {
+		config.SSLInline = true
+		if config.SSLRootCertPath != "" && !isPEM(config.SSLRootCertPath) {
+			data, err := os.ReadFile(config.SSLRootCertPath)
+			if err != nil {
+				return fmt.Errorf("could not read sslrootcert: %w", err)
+			}
+			config.SSLRootCertPath = string(data)
+		}
+		return nil
+	}
+	if isPEM(config.SSLRootCertPath) {
+		path, err := writeCAFile(config.SSLRootCertPath)
+		if err != nil {
+			return fmt.Errorf("could not write sslrootcert to a file: %w", err)
+		}
+		config.SSLRootCertPath = path
+	}
+	return nil
+}
+
+// writeCAFile writes PEM data to a file of the user's cache directory named
+// by its hash, and returns its path: the same data, the same file, so runs do
+// not pile up files. A file there with other data is replaced.
+func writeCAFile(data string) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "terraform-provider-postgresql")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(data))
+	path := filepath.Join(dir, "sslrootcert-"+hex.EncodeToString(sum[:8])+".pem")
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == data {
+		return path, nil
+	}
+	// Written aside and renamed: a concurrent reader sees the whole file.
+	tmp, err := os.CreateTemp(dir, "sslrootcert-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	if _, err := tmp.WriteString(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return path, nil
 }
