@@ -1,0 +1,37 @@
+name: Feature request
+description: A new resource, attribute or behavior.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you need?
+      description: What you want to manage with Terraform, and what is missing or awkward today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed configuration
+      description: How it could look in Terraform.
+      render: hcl
+
+  - type: textarea
+    id: sql
+    attributes:
+      label: SQL
+      description: The PostgreSQL statements it would run, and the versions that have them.
+      render: sql
+
+  - type: input
+    id: postgresql
+    attributes:
+      label: PostgreSQL version and hosting
+      placeholder: "17.4, AWS Aurora (superuser = false)"
+
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Related issues or pull requests, here or in cyrilgdn/terraform-provider-postgresql.
