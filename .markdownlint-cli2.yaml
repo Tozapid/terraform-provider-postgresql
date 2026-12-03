@@ -6,6 +6,8 @@ globs:
 ignores:
   - ".git/**"
   - "vendor/**"
+  # Filled into the description of a pull request, under its title.
+  - ".github/pull_request_template.md"
 config:
   default: true
   # Documentation pages keep long lines: one sentence or table row per line.

@@ -115,3 +115,10 @@ TF_LOG=INFO go test -v ./postgresql -run ^TestAccPostgresqlRole_Basic$
 # cleans the env and tears down the postgres container
 make testacc_cleanup 
 ```
+
+Releases
+--------
+
+A release is the first entry of [CHANGELOG.md](CHANGELOG.md). A pull request that changes the provider adds an entry on top, `## vX.Y.Z` with the next version, in sections such as `FEATURES:`, `BUG FIXES:`, `SECURITY:` or `NOTES:`, one item per change naming the resources and arguments it is about. Several pull requests may add to the same entry before it is merged. A change with nothing to tell users (CI, tests, wording) leaves the file as it is.
+
+CI checks the first entry on every pull request. After a merge to `main` it tags a new version, builds and signs it with GoReleaser and publishes it with the entry as its release notes; the latest version itself releases nothing.
