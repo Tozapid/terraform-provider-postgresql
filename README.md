@@ -1,9 +1,8 @@
 Terraform Provider for PostgreSQL
 =================================
 
-[![CI](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml?query=branch%3Amain)
-[![Latest release](https://img.shields.io/github/v/release/Tozapid/terraform-provider-postgresql?label=release)](https://github.com/Tozapid/terraform-provider-postgresql/releases/latest)
 [![Go version](https://img.shields.io/github/go-mod/go-version/Tozapid/terraform-provider-postgresql)](https://github.com/Tozapid/terraform-provider-postgresql/blob/main/go.mod)
+[![CI](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml?query=branch%3Amain)
 [![Terraform Registry downloads](https://img.shields.io/terraform/provider/dt/2667422?label=terraform%20registry)](https://registry.terraform.io/providers/tozapid/postgresql/latest)
 [![GitHub release downloads](https://img.shields.io/github/downloads/Tozapid/terraform-provider-postgresql/total?label=github%20releases)](https://github.com/Tozapid/terraform-provider-postgresql/releases)
 
