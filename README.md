@@ -6,7 +6,7 @@ Terraform Provider for PostgreSQL
 
 This provider allows to manage with Terraform [Postgresql](https://www.postgresql.org/) objects like databases, extensions, roles, etc.
 
-It's published on the [Terraform registry](https://registry.terraform.io/providers/tozapid/postgresql/latest) as `tozapid/postgresql`.
+It's published as `tozapid/postgresql` on the [Terraform registry](https://registry.terraform.io/providers/tozapid/postgresql/latest) and the [OpenTofu registry](https://search.opentofu.org/provider/tozapid/postgresql/latest), from the same signed releases.
 
 - Documentation: <https://registry.terraform.io/providers/tozapid/postgresql/latest/docs>
 - Releases: <https://github.com/Tozapid/terraform-provider-postgresql/releases>
@@ -56,6 +56,13 @@ To switch an existing configuration from `cyrilgdn/postgresql`, change `source` 
 ```sh
 $ terraform init -upgrade
 $ terraform state replace-provider registry.terraform.io/cyrilgdn/postgresql registry.terraform.io/tozapid/postgresql
+```
+
+OpenTofu takes the same `required_providers` block: `tozapid/postgresql` resolves to `registry.opentofu.org/tozapid/postgresql`. To switch from `cyrilgdn/postgresql` there:
+
+```sh
+$ tofu init -upgrade
+$ tofu state replace-provider registry.opentofu.org/cyrilgdn/postgresql registry.opentofu.org/tozapid/postgresql
 ```
 
 Developing the Provider
