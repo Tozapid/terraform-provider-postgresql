@@ -1,12 +1,17 @@
 Terraform Provider for PostgreSQL
 =================================
 
+[![Go version](https://img.shields.io/github/go-mod/go-version/Tozapid/terraform-provider-postgresql)](https://github.com/Tozapid/terraform-provider-postgresql/blob/main/go.mod)
+[![CI](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tozapid/terraform-provider-postgresql/actions/workflows/ci.yml?query=branch%3Amain)
+[![Terraform Registry downloads](https://img.shields.io/terraform/provider/dt/2667422?label=terraform%20registry)](https://registry.terraform.io/providers/tozapid/postgresql/latest)
+[![GitHub release downloads](https://img.shields.io/github/downloads/Tozapid/terraform-provider-postgresql/total?label=github%20releases)](https://github.com/Tozapid/terraform-provider-postgresql/releases)
+
 > **This is a fork** of [cyrilgdn/terraform-provider-postgresql](https://github.com/cyrilgdn/terraform-provider-postgresql)
 > The original repository is updated quite rarely, so I’m taking on the task of updating the provider to the best of my ability.
 
 This provider allows to manage with Terraform [Postgresql](https://www.postgresql.org/) objects like databases, extensions, roles, etc.
 
-It's published on the [Terraform registry](https://registry.terraform.io/providers/tozapid/postgresql/latest) as `tozapid/postgresql`.
+It's published as `tozapid/postgresql` on the [Terraform registry](https://registry.terraform.io/providers/tozapid/postgresql/latest) and the [OpenTofu registry](https://search.opentofu.org/provider/tozapid/postgresql/latest), from the same signed releases.
 
 - Documentation: <https://registry.terraform.io/providers/tozapid/postgresql/latest/docs>
 - Releases: <https://github.com/Tozapid/terraform-provider-postgresql/releases>
@@ -58,6 +63,13 @@ $ terraform init -upgrade
 $ terraform state replace-provider registry.terraform.io/cyrilgdn/postgresql registry.terraform.io/tozapid/postgresql
 ```
 
+OpenTofu takes the same `required_providers` block: `tozapid/postgresql` resolves to `registry.opentofu.org/tozapid/postgresql`. To switch from `cyrilgdn/postgresql` there:
+
+```sh
+$ tofu init -upgrade
+$ tofu state replace-provider registry.opentofu.org/cyrilgdn/postgresql registry.opentofu.org/tozapid/postgresql
+```
+
 Developing the Provider
 ---------------------------
 
@@ -103,3 +115,10 @@ TF_LOG=INFO go test -v ./postgresql -run ^TestAccPostgresqlRole_Basic$
 # cleans the env and tears down the postgres container
 make testacc_cleanup 
 ```
+
+Releases
+--------
+
+A release is the first entry of [CHANGELOG.md](CHANGELOG.md). A pull request that changes the provider adds an entry on top, `## vX.Y.Z` with the next version, in sections such as `FEATURES:`, `BUG FIXES:`, `SECURITY:` or `NOTES:`, one item per change naming the resources and arguments it is about. Several pull requests may add to the same entry before it is merged. A change with nothing to tell users (CI, tests, wording) leaves the file as it is.
+
+CI checks the first entry on every pull request. After a merge to `main` it tags a new version, builds and signs it with GoReleaser and publishes it with the entry as its release notes; the latest version itself releases nothing.
