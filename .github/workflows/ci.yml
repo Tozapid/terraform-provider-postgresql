@@ -29,7 +29,7 @@ jobs:
       - name: CHANGELOG.md
         # The first entry is the release a merge makes: "## vX.Y.Z", not below
         # the latest release; the latest release itself releases nothing.
-        run: ./scripts/changelog-version.sh "$RUNNER_TEMP/release-notes.md"
+        run: ./.github/scripts/changelog-version.sh "$RUNNER_TEMP/release-notes.md"
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -188,7 +188,7 @@ jobs:
 
       - name: Version from CHANGELOG.md
         id: version
-        run: ./scripts/changelog-version.sh "$RUNNER_TEMP/release-notes.md"
+        run: ./.github/scripts/changelog-version.sh "$RUNNER_TEMP/release-notes.md"
 
       - name: Create tag
         if: steps.version.outputs.version != ''

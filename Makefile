@@ -25,7 +25,7 @@ fmt:
 	gofmt -w $(GOFMT_FILES)
 
 fmtcheck:
-	@sh -c "'$(CURDIR)/scripts/gofmtcheck.sh'"
+	@sh -c "'$(CURDIR)/.github/scripts/gofmtcheck.sh'"
 
 MARKDOWNLINT_IMAGE=davidanson/markdownlint-cli2:v0.18.1
 
