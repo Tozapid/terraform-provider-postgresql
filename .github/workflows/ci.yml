@@ -109,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pgversion: [18, 17, 16, 15, 14, 13, 12]
+        pgversion: [19, 18, 17, 16, 15, 14, 13, 12]
         # superuser: a real superuser; rds: an RDS-like admin without it.
         suite: [superuser, rds]
     env:

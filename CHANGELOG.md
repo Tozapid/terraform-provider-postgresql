@@ -2,6 +2,18 @@
 
 Each release of `tozapid/postgresql` is the first entry below: CI tags it and publishes it with the entry as its release notes.
 
+## v1.29.0
+
+FEATURES:
+
+- PostgreSQL 19 support: every merge to `main` is now tested against PostgreSQL 12 to 19, as superuser and as an RDS-like admin.
+- `postgresql_publication`: new `all_sequences` argument, to publish every current and future sequence (`FOR ALL SEQUENCES`, PostgreSQL 19+), alone or with `all_tables`.
+- `postgresql_publication`: new `except_tables` argument, the tables left out of an `all_tables` publication (`FOR ALL TABLES EXCEPT`, PostgreSQL 19+). A change is applied in place.
+
+BUG FIXES:
+
+- Provider: a pre-release server (`19beta1`, `19rc1`, `19devel`) is no longer refused with `error parsing version`; it has the features of its release.
+
 ## v1.28.8
 
 BUG FIXES:
