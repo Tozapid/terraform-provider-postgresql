@@ -1,9 +1,11 @@
 package postgresql
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -16,6 +18,8 @@ const (
 	pubOwnerAttr                   = "owner"
 	pubDatabaseAttr                = "database"
 	pubAllTablesAttr               = "all_tables"
+	pubAllSequencesAttr            = "all_sequences"
+	pubExceptTablesAttr            = "except_tables"
 	pubTablesAttr                  = "tables"
 	pubSchemasAttr                 = "schemas"
 	pubDropCascadeAttr             = "drop_cascade"
@@ -33,6 +37,7 @@ func resourcePostgreSQLPublication() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: customizeDiffPublication,
 
 		Schema: map[string]*schema.Schema{
 			commentAttr: commentSchema("publication"),
@@ -64,14 +69,14 @@ func resourcePostgreSQLPublication() *schema.Resource {
 				ForceNew:      false,
 				Elem:          &schema.Schema{Type: schema.TypeString},
 				Description:   "Sets the tables list to publish",
-				ConflictsWith: []string{pubAllTablesAttr},
+				ConflictsWith: []string{pubAllTablesAttr, pubAllSequencesAttr},
 			},
 			pubSchemasAttr: {
 				Type:          schema.TypeSet,
 				Optional:      true,
 				Elem:          &schema.Schema{Type: schema.TypeString},
 				Description:   "Publishes every current and future table of these schemas (FOR TABLES IN SCHEMA). Requires PostgreSQL 15 or above.",
-				ConflictsWith: []string{pubAllTablesAttr},
+				ConflictsWith: []string{pubAllTablesAttr, pubAllSequencesAttr},
 			},
 			pubAllTablesAttr: {
 				Type:        schema.TypeBool,
@@ -79,6 +84,20 @@ func resourcePostgreSQLPublication() *schema.Resource {
 				Computed:    true,
 				ForceNew:    true,
 				Description: "Sets the tables list to publish to ALL tables",
+			},
+			pubAllSequencesAttr: {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Computed:    true,
+				ForceNew:    true,
+				Description: "Publishes every current and future sequence of the database (FOR ALL SEQUENCES). Requires PostgreSQL 19 or above.",
+			},
+			pubExceptTablesAttr: {
+				Type:         schema.TypeSet,
+				Optional:     true,
+				Elem:         &schema.Schema{Type: schema.TypeString},
+				RequiredWith: []string{pubAllTablesAttr},
+				Description:  "Tables left out of an ALL TABLES publication (FOR ALL TABLES EXCEPT). Requires PostgreSQL 19 or above.",
 			},
 			pubPublishAttr: {
 				Type:        schema.TypeList,
@@ -126,6 +145,10 @@ func resourcePostgreSQLPublicationUpdate(db *DBConnection, d *schema.ResourceDat
 
 	if err := setPubTables(txn, d, db.featureSupported(featurePublicationSchemas)); err != nil {
 		return fmt.Errorf("could not update publication tables: %w", err)
+	}
+
+	if err := setPubExceptTables(txn, d, db); err != nil {
+		return fmt.Errorf("could not update publication excepted tables: %w", err)
 	}
 
 	if err := setPubParams(txn, d, db.featureSupported(featurePublishViaRoot)); err != nil {
@@ -180,7 +203,78 @@ func setPubOwner(txn *sql.Tx, d *schema.ResourceData) error {
 	return nil
 }
 
+// customizeDiffPublication marks the tables of an ALL TABLES publication as
+// known after apply when its excepted tables change: they are the tables it
+// publishes, read back from the server.
+func customizeDiffPublication(_ context.Context, d *schema.ResourceDiff, _ any) error {
+	if d.Id() != "" && d.Get(pubAllTablesAttr).(bool) && d.HasChange(pubExceptTablesAttr) {
+		return d.SetNewComputed(pubTablesAttr)
+	}
+	return nil
+}
+
 var errPublicationSchemasUnsupported = fmt.Errorf("`%s` needs PostgreSQL 15 or above", pubSchemasAttr)
+
+// setPubExceptTables changes the tables left out of an ALL TABLES
+// publication. ALTER PUBLICATION ... SET ALL TABLES replaces every "ALL"
+// object, so ALL SEQUENCES is repeated when the publication has it.
+func setPubExceptTables(txn *sql.Tx, d *schema.ResourceData, db *DBConnection) error {
+	if !d.HasChange(pubExceptTablesAttr) {
+		return nil
+	}
+	allObjects, err := getPublicationAllObjects(d, db)
+	if err != nil {
+		return err
+	}
+	if allObjects == "" {
+		return fmt.Errorf("`%s` needs `%s` = true", pubExceptTablesAttr, pubAllTablesAttr)
+	}
+	query := fmt.Sprintf("ALTER PUBLICATION %s SET %s", pq.QuoteIdentifier(d.Get(pubNameAttr).(string)), allObjects)
+	if _, err := txn.Exec(query); err != nil {
+		return fmt.Errorf("could not alter publication excepted tables: %w", err)
+	}
+	return nil
+}
+
+// getPublicationAllObjects gives the "ALL" objects of the publication, e.g.
+// `ALL TABLES EXCEPT (TABLE "public"."a"), ALL SEQUENCES`, or "" when it has
+// none.
+func getPublicationAllObjects(d *schema.ResourceData, db *DBConnection) (string, error) {
+	var objects []string
+	allTables := d.Get(pubAllTablesAttr).(bool)
+	except := d.Get(pubExceptTablesAttr).(*schema.Set).List()
+
+	if len(except) > 0 {
+		if !allTables {
+			return "", fmt.Errorf("`%s` needs `%s` = true", pubExceptTablesAttr, pubAllTablesAttr)
+		}
+		if !db.featureSupported(featurePubExceptTables) {
+			return "", fmt.Errorf("`%s` needs PostgreSQL %s, server is %s",
+				pubExceptTablesAttr, featureSupported[featurePubExceptTables].text, db.version)
+		}
+	}
+	if allTables {
+		object := "ALL TABLES"
+		if len(except) > 0 {
+			var tlist []string
+			for _, t := range except {
+				tlist = append(tlist, quoteTableName(t.(string)))
+			}
+			sort.Strings(tlist)
+			object += " EXCEPT (TABLE " + strings.Join(tlist, ", ") + ")"
+		}
+		objects = append(objects, object)
+	}
+
+	if d.Get(pubAllSequencesAttr).(bool) {
+		if !db.featureSupported(featurePubAllSequences) {
+			return "", fmt.Errorf("`%s` needs PostgreSQL %s, server is %s",
+				pubAllSequencesAttr, featureSupported[featurePubAllSequences].text, db.version)
+		}
+		objects = append(objects, "ALL SEQUENCES")
+	}
+	return strings.Join(objects, ", "), nil
+}
 
 func setPubTables(txn *sql.Tx, d *schema.ResourceData, schemasSupported bool) error {
 	if !d.HasChange(pubTablesAttr) && !d.HasChange(pubSchemasAttr) {
@@ -250,7 +344,7 @@ func resourcePostgreSQLPublicationCreate(db *DBConnection, d *schema.ResourceDat
 
 	name := d.Get(pubNameAttr).(string)
 	databaseName := getDatabaseForPublication(d, db.client.databaseName)
-	tables, err := getTablesForPublication(d, db.featureSupported(featurePublicationSchemas))
+	tables, err := getTablesForPublication(d, db)
 	if err != nil {
 		return fmt.Errorf("could not get tables for publication: %w", err)
 	}
@@ -369,6 +463,11 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 		columns = append(columns, "pubtruncate")
 		values = append(values, &pubtruncate)
 	}
+	var puballsequences bool
+	if db.featureSupported(featurePubAllSequences) {
+		columns = append(columns, "puballsequences")
+		values = append(values, &puballsequences)
+	}
 
 	query := fmt.Sprintf("SELECT %s FROM pg_catalog.pg_publication as p join pg_catalog.pg_roles as r on p.pubowner = r.oid WHERE pubname = $1", strings.Join(columns, ", "))
 	err = txn.QueryRow(query, pqQuoteLiteral(PublicationName)).Scan(values...)
@@ -424,6 +523,15 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 	}
 	d.Set(pubSchemasAttr, schemas)
 
+	var exceptTables []string
+	if puballtables && db.featureSupported(featurePubExceptTables) {
+		exceptTables, err = readPublicationExceptTables(txn, PublicationName)
+		if err != nil {
+			return err
+		}
+	}
+	d.Set(pubExceptTablesAttr, exceptTables)
+
 	if pubinsert {
 		publishParams = append(publishParams, "insert")
 	}
@@ -444,6 +552,7 @@ func resourcePostgreSQLPublicationReadImpl(db *DBConnection, d *schema.ResourceD
 	d.Set(pubOwnerAttr, pubowner)
 	d.Set(pubTablesAttr, tables)
 	d.Set(pubAllTablesAttr, puballtables)
+	d.Set(pubAllSequencesAttr, puballsequences)
 	d.Set(pubPublishAttr, publishParams)
 	if sliceContainsStr(columns, "pubviaroot") {
 		d.Set(pubPublishViaPartitionRootAttr, pubviaroot)
@@ -495,10 +604,15 @@ func getDatabaseForPublication(d *schema.ResourceData, databaseName string) stri
 	return databaseName
 }
 
-func getTablesForPublication(d *schema.ResourceData, schemasSupported bool) (string, error) {
-	if isAllTables, ok := d.GetOk(pubAllTablesAttr); ok && isAllTables.(bool) {
-		return "FOR ALL TABLES", nil
+func getTablesForPublication(d *schema.ResourceData, db *DBConnection) (string, error) {
+	allObjects, err := getPublicationAllObjects(d, db)
+	if err != nil {
+		return "", err
 	}
+	if allObjects != "" {
+		return "FOR " + allObjects, nil
+	}
+	schemasSupported := db.featureSupported(featurePublicationSchemas)
 
 	var objects []string
 	if setTables, ok := d.GetOk(pubTablesAttr); ok {
@@ -652,4 +766,31 @@ func readPublicationSchemas(txn *sql.Tx, publication string) ([]string, error) {
 		schemas = append(schemas, s)
 	}
 	return schemas, rows.Err()
+}
+
+// readPublicationExceptTables lists the tables left out of an ALL TABLES
+// publication (FOR ALL TABLES EXCEPT, PostgreSQL 19+).
+func readPublicationExceptTables(txn *sql.Tx, publication string) ([]string, error) {
+	rows, err := txn.Query(
+		`SELECT CONCAT(n.nspname, '.', c.relname) FROM pg_catalog.pg_publication_rel pr
+		 JOIN pg_catalog.pg_publication p ON p.oid = pr.prpubid
+		 JOIN pg_catalog.pg_class c ON c.oid = pr.prrelid
+		 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		 WHERE p.pubname = $1 AND pr.prexcept`,
+		publication,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not get publication excepted tables: %w", err)
+	}
+	defer closeRows(rows)
+
+	var tables []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, fmt.Errorf("could not scan publication excepted table: %w", err)
+		}
+		tables = append(tables, t)
+	}
+	return tables, rows.Err()
 }

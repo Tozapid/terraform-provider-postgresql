@@ -20,12 +20,29 @@ resource "postgresql_publication" "publication" {
 }
 ```
 
+All the tables but some, and the sequences (PostgreSQL 19 or above):
+
+```hcl
+resource "postgresql_publication" "everything" {
+  name          = "everything"
+  all_tables    = true
+  except_tables = ["public.audit_log"]
+  all_sequences = true
+}
+```
+
 ## Argument Reference
 
 - `name` - (Required) The name of the publication.
 - `database` - (Optional) Which database to create the publication on. Defaults to provider database.
 - `tables` - (Optional) Which tables add to the publication. By defaults no tables added. Format of table is `<schema_name>.<table_name>`. If `<schema_name>` is not specified - default database schema will be used.  Table string must be listed in alphabetical order.
 - `all_tables` - (Optional) Should be ALL TABLES added to the publication. Defaults to 'false'
+- `except_tables` - (Optional) Tables left out of an `all_tables` publication (`FOR ALL TABLES EXCEPT`),
+  PostgreSQL 19 or above. Format of table is `<schema_name>.<table_name>`. Needs `all_tables = true`; a change is
+  applied in place (`ALTER PUBLICATION ... SET ALL TABLES EXCEPT`).
+- `all_sequences` - (Optional) Publishes every current and future sequence of the database (`FOR ALL SEQUENCES`),
+  PostgreSQL 19 or above. Can be combined with `all_tables`, not with `tables` or `schemas`. Defaults to 'false';
+  a change recreates the publication.
 - `schemas` - (Optional) Publishes every current and future table of these schemas (`FOR TABLES IN SCHEMA`),
   PostgreSQL 15 or above. Can be combined with `tables`, not with `all_tables`; the tables published through their
   schema are not listed in `tables`.

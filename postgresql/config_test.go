@@ -173,3 +173,33 @@ func TestMaskPassword(t *testing.T) {
 		})
 	}
 }
+
+func TestParseServerVersion(t *testing.T) {
+	cases := []struct {
+		text, expected string
+	}{
+		{"9.6.24", "9.6.24"},
+		{"17.2", "17.2.0"},
+		{"19.0", "19.0.0"},
+		{"19beta1", "19.0.0"},
+		{"19rc1", "19.0.0"},
+		{"19devel", "19.0.0"},
+		{"10.23.", "10.23.0"},
+	}
+	for _, c := range cases {
+		got, err := parseServerVersion(c.text)
+		if err != nil {
+			t.Errorf("parseServerVersion(%q): %v", c.text, err)
+			continue
+		}
+		if !got.Equals(semver.MustParse(c.expected)) {
+			t.Errorf("parseServerVersion(%q) = %s, expected %s", c.text, got, c.expected)
+		}
+	}
+
+	for _, text := range []string{"", "beta1", "x19"} {
+		if _, err := parseServerVersion(text); err == nil {
+			t.Errorf("parseServerVersion(%q): expected an error", text)
+		}
+	}
+}

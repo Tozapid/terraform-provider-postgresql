@@ -59,6 +59,8 @@ const (
 	featureCreateRoleSelfGrant
 	featureSecurityLabel
 	featureMaintainPrivilege
+	featurePubAllSequences
+	featurePubExceptTables
 )
 
 // versionRange is the PostgreSQL versions with a feature, with the range as
@@ -160,6 +162,12 @@ var (
 
 		// MAINTAIN privilege on tables (PG 17+)
 		featureMaintainPrivilege: newVersionRange(">=17.0.0"),
+
+		// CREATE PUBLICATION ... FOR ALL SEQUENCES (PG 19+)
+		featurePubAllSequences: newVersionRange(">=19.0.0"),
+
+		// CREATE PUBLICATION ... FOR ALL TABLES EXCEPT (TABLE ...) (PG 19+)
+		featurePubExceptTables: newVersionRange(">=19.0.0"),
 	}
 )
 
@@ -481,12 +489,29 @@ func fingerprintCapabilities(db *sql.DB) (*semver.Version, error) {
 		return nil, fmt.Errorf("error determining the server version: %q", pgVersion)
 	}
 
-	version, err := semver.ParseTolerant(fields[1])
+	version, err := parseServerVersion(fields[1])
 	if err != nil {
 		return nil, fmt.Errorf("error parsing version: %w", err)
 	}
 
 	return &version, nil
+}
+
+// parseServerVersion reads the version that version() gives, e.g. "17.2",
+// "9.6.24" or, before a major release, "19beta1", "19rc1" or "19devel". A
+// pre-release counts as the release itself: its features are those of the
+// release, and "19beta1" is not a semantic version.
+func parseServerVersion(text string) (semver.Version, error) {
+	end := strings.IndexFunc(text, func(c rune) bool {
+		return c != '.' && !unicode.IsDigit(c)
+	})
+	if end == 0 {
+		return semver.Version{}, fmt.Errorf("no version number in %q", text)
+	}
+	if end > 0 {
+		text = text[:end]
+	}
+	return semver.ParseTolerant(strings.TrimSuffix(text, "."))
 }
 
 func openImpersonatedGCPDBConnection(ctx context.Context, dsn string, targetServiceAccountEmail string) (*sql.DB, error) {
